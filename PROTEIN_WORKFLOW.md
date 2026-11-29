@@ -186,10 +186,24 @@ tables and alignments even when no HMM can be built.
 
 ## Outputs and resuming
 
+New runs also write compact `cluster_csvs/cluster_*.csv` files containing
+`protein_id,top_nr_product,top_nr_taxon,domains`, with unique domain
+names/accessions separated by `|`. To add these to an existing run **without
+rerunning any analysis**:
+
+```bash
+python export_cluster_csvs.py --pipeline /path/to/existing/eet_families_pfam
+```
+
+For separately generated NR, MCL and Pfam/CDD outputs, use the explicit-input
+command in [CSV_EXPORT.md](CSV_EXPORT.md). Organism labels come from saved NR
+titles, not a taxonomy lookup or an assignment of the query protein's taxonomy.
+
 | Path | Contents |
 |---|---|
 | `index.html` | Searchable cluster overview and links to all family products |
 | `cluster_summary.tsv` | Sizes, domains, curation counts, HMM/tree status, review flags |
+| `cluster_csvs/` | One compact annotation CSV per cluster, plus an export provenance manifest |
 | `clustering/` | Existing MCL results, memberships, original cluster FASTAs, protein identity networks |
 | `nr_annotated/` | Same-named annotated FASTAs and detailed `annotations.tsv` |
 | `domains/` | Complete Pfam or CDD domain results and co-occurrence networks |
