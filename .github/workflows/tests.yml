@@ -27,6 +27,7 @@ jobs:
       - run: python cluster_cdd.py --help
       - run: python protein_pipeline.py --help
       - run: python -S export_cluster_csvs.py --help
+      - run: python -S predict_cluster_annotations.py --help
       - uses: actions/upload-artifact@v4
         if: always()
         with:

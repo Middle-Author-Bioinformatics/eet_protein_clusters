@@ -197,6 +197,7 @@ def test_real_end_to_end_pfam_nr_mcl_matrices_hmms_trees_and_resume(tmp_path):
     assert len(simple) == 4 and simple[0]['top_nr_product'] == 'Test cytochrome product'
     assert simple[0]['top_nr_taxon'] == 'Synthetic bacterium'
     assert simple[0]['domains'] == 'A [TEST_A.1]|B [TEST_B.1]'
+    assert simple[0]['heme_motif_count'].isdigit()
     manifest = json.loads((out/'manifest.json').read_text())
     assert manifest['parameters']['inflation'] == 2 and manifest['parameters']['min_identity'] == 35
     assert manifest['family_analysis']['hmms_built'] == manifest['family_analysis']['trees_inferred'] == 1

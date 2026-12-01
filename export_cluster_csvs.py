@@ -12,13 +12,15 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
-from annotate_clusters_nr import clean_title
+from annotate_clusters_nr import clean_title, records, SUFFIXES
+from protein_motifs import characterize, PATTERNS, SOURCES
 
 LOG = logging.getLogger('export-cluster-csvs')
-FIELDS = ['protein_id', 'top_nr_product', 'top_nr_taxon', 'domains']
+FIELDS = ['protein_id', 'top_nr_product', 'top_nr_taxon', 'domains', 'heme_motif_count']
 TOOL = 'export_cluster_csvs'
 
 
@@ -98,14 +100,46 @@ def valid_cluster(cluster):
         raise ValueError(f'Unsafe/empty cluster ID {cluster!r}; cluster IDs must be filename components')
 
 
-def export_csvs(membership, nr_annotations, domains, output, force=False):
+def protein_files(proteins, membership, nr_annotations):
+    if proteins is None:
+        candidates = ([membership.parent/'clusters'] if membership else []) + [nr_annotations.parent]
+        proteins = next((p for p in candidates if p.is_dir() and any(
+            f.is_file() and f.name.lower().endswith(SUFFIXES) for f in p.iterdir())), None)
+    if proteins is None:
+        raise ValueError('Heme motif counts require sequences: supply --proteins input.faa or a cluster FASTA folder')
+    proteins = Path(proteins)
+    if proteins.is_file():
+        return [proteins]
+    if proteins.is_dir():
+        files = sorted(p for p in proteins.iterdir() if p.is_file() and p.name.lower().endswith(SUFFIXES))
+        if files:
+            return files
+    raise ValueError(f'{proteins}: no protein FASTA files; supply --proteins FILE_OR_FOLDER')
+
+
+def motif_counts(files):
+    result = {}
+    for path in files:
+        for header, sequence in records(path):
+            pid, sequence = header.split()[0], sequence.upper().rstrip('*')
+            if pid in result:
+                raise ValueError(f'{path}: repeated protein ID {pid!r} in FASTA inputs')
+            if not sequence or not re.fullmatch('[ACDEFGHIKLMNPQRSTVWYBXZJUO]+', sequence):
+                raise ValueError(f'{path}: invalid/empty protein sequence or internal stop for {pid}')
+            counts, _ = characterize(sequence)
+            result[pid] = counts['cxxch_count']
+    return result
+
+
+def export_csvs(membership, nr_annotations, domains, output, force=False, proteins=None):
     """Validate the whole join before writing; membership overrides saved grouping."""
     domains, nr_annotations, output = map(Path, [domains, nr_annotations, output])
     membership = Path(membership) if membership else None
     architecture = domains/'protein_architectures.tsv' if domains.is_dir() else domains
     inventory = architecture.parent/'model_inventory.tsv'
+    sequences = protein_files(proteins, membership, nr_annotations)
     paths = [nr_annotations, architecture, *([membership] if membership else []),
-             *([inventory] if inventory.is_file() else [])]
+             *([inventory] if inventory.is_file() else []), *sequences]
     for path in paths:
         if not path.is_file():
             raise ValueError(f'Missing saved results: {path}; supply existing NR and domain output paths')
@@ -119,7 +153,8 @@ def export_csvs(membership, nr_annotations, domains, output, force=False):
         if any(not row.get('cluster') for row in architectures.values()):
             raise ValueError('Single-FASTA domain results need --membership /path/to/membership.tsv')
         members = architectures
-    for label, rows in [('NR annotation', nr), ('domain architecture', architectures)]:
+    hemes = motif_counts(sequences)
+    for label, rows in [('NR annotation', nr), ('domain architecture', architectures), ('protein FASTA', hemes)]:
         missing, extra = set(members)-set(rows), set(rows)-set(members)
         if missing or extra:
             raise ValueError(f'{label} protein IDs differ from membership: {len(missing)} missing '
@@ -149,11 +184,12 @@ def export_csvs(membership, nr_annotations, domains, output, force=False):
                             key=lambda a: (names.get(a, a), a))
         labels = [f'{names[a]} [{a}]' if names.get(a) else a for a in accessions]
         clusters[cluster].append(dict(protein_id=pid, top_nr_product=product, top_nr_taxon=taxon,
-                                     domains='|'.join(labels)))
+                                     domains='|'.join(labels), heme_motif_count=hemes[pid]))
         counts['proteins'] += 1
         counts['no_nr_hit'] += nr[pid]['status'] == 'no_qualifying_hit'
         counts['taxon_unavailable'] += taxon == 'Unavailable'
         counts['no_domains'] += not accessions
+        counts['canonical_heme_motifs'] += hemes[pid]
         counts['domain_cluster_assignments_overridden'] += bool(membership and architectures[pid].get('cluster')
                                                                 and architectures[pid]['cluster'] != cluster)
     manifest_path = output/'export_manifest.json'
@@ -178,13 +214,16 @@ def export_csvs(membership, nr_annotations, domains, output, force=False):
                 writer.writeheader()
                 writer.writerows(rows)
         generated = sorted(f'{cluster}.csv' for cluster in clusters)
-        manifest = dict(tool=TOOL, schema=1, created_utc=datetime.now(timezone.utc).isoformat(),
+        manifest = dict(tool=TOOL, schema=2, created_utc=datetime.now(timezone.utc).isoformat(),
                         script_sha256=digest(Path(__file__)), python=sys.version.split()[0],
                         input_sha256={str(p.resolve()): digest(p) for p in paths},
                         grouping=str(membership.resolve()) if membership else str(architecture.resolve())+' (cluster column)',
                         fields=FIELDS, clusters=len(clusters), counts=dict(counts), generated_files=generated,
+                        heme_motif=dict(column='heme_motif_count', name='canonical CXXCH', regex=PATTERNS['cxxch'],
+                                        counting='case-insensitive, non-overlapping matches',
+                                        sources=SOURCES, implementation_sha256=digest(Path(__file__).with_name('protein_motifs.py'))),
                         output_sha256={name: digest(staging/name) for name in generated},
-                        interpretation='Product/taxon from the saved best-reported NR hit; taxon is the final bracketed organism string, not a query taxonomic classification or lineage. Domains are unique selected names/accessions; repeats count once, no hits have an empty list. No searches, alignments, trees, or sequence verification were performed.')
+                        interpretation='Product/taxon from the saved best-reported NR hit; taxon is the final bracketed organism string, not a query taxonomic classification or lineage. Domains are unique selected names/accessions; repeats count once, no hits have an empty list. Heme counts are canonical CXXCH sequence matches, not measured heme binding/occupancy. FASTA IDs/validity are checked; no similarity/domain searches, alignments, or trees were run.')
         (staging/'export_manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True)+'\n')
         output.mkdir(exist_ok=True)
         for name in generated:
@@ -202,6 +241,7 @@ def main(argv=None):
     p.add_argument('--membership', type=Path, help='Existing MCL membership.tsv; needed for single-FASTA domain results')
     p.add_argument('--nr-annotations', type=Path, help='Existing annotate_clusters_nr.py annotations.tsv')
     p.add_argument('--domains', type=Path, help='Pfam/CDD output folder or protein_architectures.tsv')
+    p.add_argument('--proteins', type=Path, help='Protein FASTA (.gz accepted) or FASTA folder; inferred from saved cluster/NR folders when possible')
     p.add_argument('-o', '--output', type=Path, help='Dedicated CSV folder; default: PIPELINE/cluster_csvs')
     p.add_argument('--force', action='store_true', help='Refresh a previously managed export; no analyses are rerun')
     args = p.parse_args(argv)
@@ -216,7 +256,7 @@ def main(argv=None):
             args.output = args.output or args.pipeline/'cluster_csvs'
         if not args.nr_annotations or not args.domains or not args.output:
             raise ValueError('Supply --pipeline ROOT, or --nr-annotations FILE --domains ROOT --output FOLDER [--membership FILE]')
-        export_csvs(args.membership, args.nr_annotations, args.domains, args.output, args.force)
+        export_csvs(args.membership, args.nr_annotations, args.domains, args.output, args.force, args.proteins)
     except (ValueError, OSError, KeyError) as exc:
         LOG.error('%s', exc)
         return 2
