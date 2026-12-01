@@ -191,6 +191,12 @@ def test_real_end_to_end_pfam_nr_mcl_matrices_hmms_trees_and_resume(tmp_path):
     assert list(singleton_table[0]) == ['protein_id', 'annotation']
     assert singleton_table[0]['annotation'] == 'No qualifying NR hit'
     assert (folder/'index.html').exists() and (out/'index.html').exists()
+    import csv
+    with (out/'cluster_csvs'/f'{large["cluster"]}.csv').open() as stream:
+        simple = list(csv.DictReader(stream))
+    assert len(simple) == 4 and simple[0]['top_nr_product'] == 'Test cytochrome product'
+    assert simple[0]['top_nr_taxon'] == 'Synthetic bacterium'
+    assert simple[0]['domains'] == 'A [TEST_A.1]|B [TEST_B.1]'
     manifest = json.loads((out/'manifest.json').read_text())
     assert manifest['parameters']['inflation'] == 2 and manifest['parameters']['min_identity'] == 35
     assert manifest['family_analysis']['hmms_built'] == manifest['family_analysis']['trees_inferred'] == 1
@@ -224,6 +230,7 @@ def test_cdd_route_dispatches_existing_profiler_and_passes_its_parameters(tmp_pa
         (options.output/'index.html').write_text('<html></html>')
         (options.output/'families').mkdir()
     monkeypatch.setattr(pp, 'reports', reports)
+    monkeypatch.setattr(pp, 'export_csvs', lambda *a: {})
     monkeypatch.setattr(pp, 'finish', lambda *a: None)
     fasta = tmp_path/'x.faa'; fasta.write_text('>p\nMACDE\n')
     out = tmp_path/'out'

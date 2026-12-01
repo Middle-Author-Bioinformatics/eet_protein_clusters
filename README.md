@@ -1,5 +1,12 @@
 # Protein clustering and cluster-specific domain profiles
 
+**Simple per-cluster CSVs from saved results:** [CSV_EXPORT.md](CSV_EXPORT.md)
+documents `export_cluster_csvs.py`. Export one row per protein with its top NR
+product, NR hit organism, and `|`-separated domain names/accessions. It reads
+existing tables, needs only Python's standard library, and runs no searches,
+clustering, alignments, or trees. New `protein_pipeline.py` runs also write these
+files automatically in `cluster_csvs/`.
+
 **End-to-end protein-family workflow:** [PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md)
 documents `protein_pipeline.py`: one protein FASTA -> MCL (inflation 2) -> NR
 annotations -> Pfam (default) or CDD -> one protein/domain presence-absence table

@@ -17,6 +17,7 @@ from Bio import SeqIO
 from common import LOG, base_manifest, command, dump, finish, open_fasta, prepare_output, sha256, versions
 from family_analysis import (DEFAULTS, SEARCH, STYLE, analyze_family, cluster_table,
                              family_report, read_tsv, write_tsv)
+from export_cluster_csvs import export_csvs
 
 ROOT = Path(__file__).resolve().parent
 
@@ -174,7 +175,8 @@ def reports(args, tools, manifest):
                                   for r in summaries if r['hmm_status'] != 'built_uncalibrated'
                                   or r['tree_status'] != 'fasttree_approximate_ml_unrooted']
     header = ['Cluster', 'Proteins', 'Domains', 'Curated sequences', 'Curated columns', 'HMM', 'Tree', 'Review flags']
-    body = ''.join('<tr><td><a href="families/'+r['cluster']+'/index.html">'+r['cluster']+'</a></td>'
+    body = ''.join('<tr><td><a href="families/'+r['cluster']+'/index.html">'+r['cluster']+'</a> '
+                   '<a href="cluster_csvs/'+r['cluster']+'.csv">CSV</a></td>'
                    + ''.join('<td>'+html.escape(str(r[k]))+'</td>' for k in
                              ['proteins', 'domains', 'hmm_training_sequences', 'curated_columns',
                               'hmm_status', 'tree_status', 'review_flags'])+'</tr>' for r in summaries)
@@ -236,6 +238,8 @@ def run(args):
                          sha256=sha256(p/'network_report_manifest.json'),
                          current_html_sha256={str(h.relative_to(p)): sha256(h) for h in p.rglob('*.html')})
             for p in [clustering, domains]}
+        manifest['csv_export'] = export_csvs(clustering/'membership.tsv', annotated/'annotations.tsv',
+                                            domains, args.output/'cluster_csvs', args.resume or args.force)
         reports(args, tools, manifest)
         manifest['output_sha256'] = {str(p.relative_to(args.output)): sha256(p) for p in
                                     [args.output/'cluster_summary.tsv', args.output/'index.html',
