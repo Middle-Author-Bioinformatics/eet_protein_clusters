@@ -2,10 +2,19 @@
 
 **Simple per-cluster CSVs from saved results:** [CSV_EXPORT.md](CSV_EXPORT.md)
 documents `export_cluster_csvs.py`. Export one row per protein with its top NR
-product, NR hit organism, and `|`-separated domain names/accessions. It reads
-existing tables, needs only Python's standard library, and runs no searches,
+product, NR hit organism, `|`-separated domain names/accessions, and canonical
+CXXCH heme-motif counts. It reads existing tables and protein FASTAs, needs only
+Python's standard library, and runs no searches,
 clustering, alignments, or trees. New `protein_pipeline.py` runs also write these
 files automatically in `cluster_csvs/`.
+
+**Draft gene/product labels from those CSVs:**
+[CSV_CLUSTER_PREDICTIONS.md](CSV_CLUSTER_PREDICTIONS.md) documents
+`predict_cluster_annotations.py`. This optional OpenAI Responses API helper
+writes `cluster,predicted_gene,predicted_product,notes`, uses a fixed conservative
+prompt and strict structured output, and supports dry runs and cached resuming.
+Only CSV evidence is sent; no sequences or searches. It reuses the existing
+API transport, needs no SDK, and never runs automatically within the pipeline.
 
 **End-to-end protein-family workflow:** [PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md)
 documents `protein_pipeline.py`: one protein FASTA -> MCL (inflation 2) -> NR

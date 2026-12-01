@@ -187,17 +187,21 @@ tables and alignments even when no HMM can be built.
 ## Outputs and resuming
 
 New runs also write compact `cluster_csvs/cluster_*.csv` files containing
-`protein_id,top_nr_product,top_nr_taxon,domains`, with unique domain
-names/accessions separated by `|`. To add these to an existing run **without
-rerunning any analysis**:
+`protein_id,top_nr_product,top_nr_taxon,domains,heme_motif_count`, with unique domain
+names/accessions separated by `|` and canonical CXXCH counts from the saved
+cluster FASTAs. To add/refresh these in an existing run **without rerunning
+searches, clustering, alignments or trees**:
 
 ```bash
-python export_cluster_csvs.py --pipeline /path/to/existing/eet_families_pfam
+python export_cluster_csvs.py --pipeline /path/to/existing/eet_families_pfam --force
 ```
 
 For separately generated NR, MCL and Pfam/CDD outputs, use the explicit-input
 command in [CSV_EXPORT.md](CSV_EXPORT.md). Organism labels come from saved NR
 titles, not a taxonomy lookup or an assignment of the query protein's taxonomy.
+The optional CSV-based OpenAI annotation helper is documented in
+[CSV_CLUSTER_PREDICTIONS.md](CSV_CLUSTER_PREDICTIONS.md); the pipeline never
+submits API requests automatically.
 
 | Path | Contents |
 |---|---|

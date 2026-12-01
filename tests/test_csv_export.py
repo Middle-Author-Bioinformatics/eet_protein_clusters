@@ -37,6 +37,10 @@ def saved(tmp_path, cdd=False):
          dict(protein_id='p2', cluster='cluster_000001', domain_set=f'{a};{b}', domain_names='Anchor;Binding'),
          dict(protein_id='negative', cluster='cluster_000002', domain_set='', domain_names='')])
     tsv(domains/'model_inventory.tsv', ['accession', 'name'], [dict(accession=a, name='Anchor'), dict(accession=b, name='Binding')])
+    for folder in [root/'clustering/clusters', root/'nr_annotated']:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder/'cluster_000001.faa').write_text('>p2 product\nmcaachGCAACH*\n>p1\nMCAGCH\n')
+        (folder/'cluster_000002.faa').write_text('>negative\nMACDEFG\n')
     return root, membership, nr, domains, a, b
 
 
@@ -66,11 +70,14 @@ def test_named_pipe_domains_no_hits_and_csv_quoting(tmp_path, monkeypatch, cdd):
     assert rows[0]['top_nr_product'] == 'protein disulfide, oxidoreductase'
     assert rows[0]['top_nr_taxon'] == 'Bacillus sp. strain "A"'
     assert rows[0]['domains'] == f'Anchor [{a}]|Binding [{b}]'
+    assert rows[0]['heme_motif_count'] == '2' and rows[1]['heme_motif_count'] == '1'
     assert rows[1]['top_nr_product'] == 'ferredoxin [2Fe-2S]'
     assert rows[1]['top_nr_taxon'] == 'Thermincola potens JR'
-    assert csv_rows(root/'cluster_csvs/cluster_000002.csv') == [dict(protein_id='negative', top_nr_product='No qualifying NR hit', top_nr_taxon='Unavailable', domains='')]
+    assert csv_rows(root/'cluster_csvs/cluster_000002.csv') == [dict(protein_id='negative', top_nr_product='No qualifying NR hit', top_nr_taxon='Unavailable', domains='', heme_motif_count='0')]
     assert manifest['clusters'] == 2 and manifest['counts']['proteins'] == 3
     assert manifest['counts']['no_nr_hit'] == manifest['counts']['no_domains'] == 1
+    assert manifest['counts']['canonical_heme_motifs'] == 3
+    assert manifest['heme_motif']['regex'] == 'C..CH'
     assert {p: ex.digest(p) for p in hashes} == hashes
 
 
@@ -176,3 +183,33 @@ def test_pipeline_and_explicit_cli_work_without_site_packages(tmp_path):
     assert manifest['counts']['proteins'] == 3
     assert ex.main(['--nr-annotations', str(nr), '--domains', str(domains), '--output', str(root/'explicit')]) == 0
     assert ex.main(['--pipeline', str(root), '--domains', str(domains)]) == 2
+
+
+def test_missing_proteins_is_not_silently_reported_as_zero(tmp_path):
+    root, membership, nr, domains, *_ = saved(tmp_path)
+    import shutil
+    shutil.rmtree(root/'clustering/clusters')
+    for path in (root/'nr_annotated').glob('*.faa'):
+        path.unlink()
+    with pytest.raises(ValueError, match='require sequences'):
+        ex.export_csvs(membership, nr, domains, root/'csv')
+    assert not (root/'csv').exists()
+
+
+def test_single_gzipped_fasta_and_sequence_id_validation(tmp_path):
+    import gzip
+    root, membership, nr, domains, *_ = saved(tmp_path)
+    source = tmp_path/'all.faa.gz'
+    with gzip.open(source, 'wt') as stream:
+        stream.write('>p1\nMCXXCHCAACH\n>p2\nMCXXXCH\n>negative\nMACDE\n')
+    ex.export_csvs(membership, nr, domains, root/'csv', proteins=source)
+    rows = csv_rows(root/'csv/cluster_000001.csv')
+    assert rows[0]['heme_motif_count'] == '0' and rows[1]['heme_motif_count'] == '2'
+    with gzip.open(source, 'wt') as stream:
+        stream.write('>p1\nCAACH\n>p1\nCAACH\n')
+    with pytest.raises(ValueError, match='repeated protein'):
+        ex.export_csvs(membership, nr, domains, root/'csv', force=True, proteins=source)
+    with gzip.open(source, 'wt') as stream:
+        stream.write('>p1\nCAACH\n')
+    with pytest.raises(ValueError, match='protein FASTA protein IDs differ'):
+        ex.export_csvs(membership, nr, domains, root/'csv', force=True, proteins=source)
