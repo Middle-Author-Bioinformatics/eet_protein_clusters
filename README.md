@@ -522,3 +522,12 @@ colored by MCL cluster**, with a cluster selector and protein-specific annotatio
 domain and motif details. All sequence dots are retained; `--sequence-max-edges`
 controls only the edge display. Both reports can be regenerated with
 `--report-only` and no API key. Use the actual saved prediction CSV at `--output`.
+
+The default `protein_pipeline.py` now includes the family and sequence evidence
+reports in its output index. Use `--rebuild-clustering-work` on an existing
+completed run to restore the full protein-similarity graph while preserving MCL
+memberships and skipping NR, domains, alignments, HMMs and trees. Missing raw
+alignments require only the protein-versus-protein DIAMOND search. Use
+`--refresh-reports` for a completely search-free refresh. Neither mode calls an
+LLM API. Exact recovery commands and cache-retention guidance are in
+[PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md#default-evidence-reports-and-recovery-after-deleting-clusteringwork).

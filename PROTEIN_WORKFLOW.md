@@ -262,3 +262,108 @@ accuracy against your full NR/Pfam/CDD databases or validate EET function.
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
+
+## Default evidence reports and recovery after deleting `clustering/work/`
+
+A normal `protein_pipeline.py` run now also generates:
+
+- `cluster_report.html`: one node per existing MCL family, with functional colors.
+- `cluster_report_sequences.html`: **one node per sequence, colored by MCL family**.
+- Structured evidence and similarity CSVs, plus `cluster_report_report_manifest.json`.
+
+The root `index.html` links to both views. These use the complete retained
+clustering graph rather than an earlier sampled network export. Every sequence
+from every cluster is retained; the sequence HTML shows up to 50,000 strongest
+edges by default. Set `--sequence-max-edges 0` to embed every retained edge.
+The layout remains schematic; numeric pair identities and coverage are exported.
+See [CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for interpretation.
+
+**There are no automatic API calls.** If exactly one of `cluster_predictions.csv`
+or `cluster_predictions_llm.csv` exists, matching saved predictions are reused.
+Choose another file explicitly with `--cluster-predictions FILE.csv`; ambiguous
+standard filenames do not trigger an arbitrary choice. Saved prediction IDs must
+match the current families, and recorded CSV hashes must match when available.
+Otherwise the report leaves cluster gene/product predictions **not inferred**,
+while displaying the observed protein NR descriptions and domain-based functional
+categories. It does not substitute a hardcoded majority annotation for model
+reasoning. Existing prediction CSVs and API caches are not edited.
+
+### Rebuild only the missing clustering work, using the existing output folder
+
+For your completed deduplicated run:
+
+```bash
+EET_RUN="$HOME/Marquette/eet/GramPosMHCsDedup/DedupeGenes-families"
+
+python ~/bin/eet_protein_clusters/protein_pipeline.py \
+  --input "$HOME/Marquette/eet/GramPosMHCsDedup/GramPosDedupeGenes.faa" \
+  --output "$EET_RUN" \
+  --rebuild-clustering-work \
+  --threads 32 \
+  --tmpdir "$HOME/Marquette/eet/scratch" \
+  --resume
+```
+
+**This mode skips MCL, NR, Pfam/CDD, MAFFT, HMM construction and tree inference.**
+It requires the original input FASTA and an existing completed pipeline output,
+but does not require access to NR/Pfam/CDD databases or downstream executables.
+It checks the original FASTA SHA256 and saved protein/membership mapping hashes
+before running a search. Use the exact original input file; changed sequence
+sets belong in a new run directory.
+
+It reuses valid saved all-versus-all hits if they survived. If `work/` was deleted,
+those raw alignments were deleted too, so it must repeat **only the DIAMOND
+protein-versus-protein search**. This is not the protein-versus-NR search. The
+original clustering E-value, sensitivity, identity, bilateral coverage, weighting
+and block-size settings come from the saved clustering manifest, not potentially
+different current command-line defaults. `--threads` and `--tmpdir` control the
+recovery run's resources. Original custom `--hits` inputs must still exist with
+matching hashes; a DIAMOND search never silently replaces a custom source.
+
+The recovered graph gets the **existing cluster assignments** from membership.tsv.
+No reclustering, cluster renumbering or cluster-FASTA rewriting occurs, even if
+the installed DIAMOND version returns slightly different alignments. Recovery
+records software, commands, thresholds and checksums separately in
+`clustering/work/rebuild_manifest.json`, `clustering/work_rebuild_manifest.json`
+and `report_refresh_manifest.json`. Original root/clustering analysis manifests,
+NR/domain outputs, family alignments, HMMs, trees, input CSVs and the original
+index are preserved. Open `cluster_report_sequences.html` directly after recovery.
+Fresh full runs additionally add its link to the root index.
+
+Work is built in a staging directory. Existing work is moved to a recorded backup
+only after the new graph is complete; failures before installation preserve it.
+A failed search saves diagnostic logs and `work_rebuild_failed.json`. If interrupted
+mid-search, that incomplete DIAMOND search restarts; DIAMOND does not checkpoint
+individual reference blocks. Once recovered work is installed, subsequent report
+failures can be retried using `--refresh-reports`, without another search.
+
+### Refresh only the new reports
+
+```bash
+python ~/bin/eet_protein_clusters/protein_pipeline.py \
+  --input "$HOME/Marquette/eet/GramPosMHCsDedup/GramPosDedupeGenes.faa" \
+  --output "$EET_RUN" \
+  --refresh-reports
+```
+
+This uses saved per-cluster CSVs, exporting them locally from completed NR/domain
+results only if the CSV folder is absent. It runs no search, model inference,
+alignment, HMM or tree program. If the full graph is missing, it can use the
+explicitly labeled exported-preview fallback added earlier; it does not claim
+that preview links are the complete graph.
+
+Recovery and refresh accept an existing output directory directly. `--resume` is
+accepted but not required for these modes. **Do not use `--force`**: it is rejected
+for recovery/refresh. In a normal full-pipeline invocation, `--resume` retains its
+existing behavior: visit the stages and reuse checksum-matching search/family
+products; missing caches can still cause their corresponding stages to run.
+The targeted recovery command above gives the stronger downstream-skip guarantee.
+
+### What to retain
+
+For complete future similarity reports, keep
+`clustering/work/proteins.sqlite`. To avoid repeating the all-versus-all search
+when reconstructing a graph, also retain `diamond_hits.tsv` and its
+`diamond.stage.json` cache stamp. Original FASTA/mapping/manifests are needed to
+validate these files. Archive work rather than deleting it if you want full
+resume capability; final network TSVs can be sampled previews.

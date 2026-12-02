@@ -18,6 +18,7 @@ from common import LOG, base_manifest, command, dump, finish, open_fasta, prepar
 from family_analysis import (DEFAULTS, SEARCH, STYLE, analyze_family, cluster_table,
                              family_report, read_tsv, write_tsv)
 from export_cluster_csvs import export_csvs
+from pipeline_reports import generate as evidence_reports, add_index_links
 
 ROOT = Path(__file__).resolve().parent
 
@@ -54,6 +55,7 @@ def preflight(args):
             raise ValueError('Choose a new output directory; this folder is not a protein_pipeline run')
         if json.loads(previous.read_text())['parameters']['domain_db'] != args.domain_db:
             raise ValueError('Use a separate output directory when switching between Pfam and CDD')
+    if args.sequence_max_edges<0:raise ValueError('sequence-max-edges must be >=0')
     if args.threads < 1 or args.min_hmm_sequences < 2 or args.min_hmm_columns < 1 or not 1 <= args.seed <= 2147483647:
         raise ValueError('Positive threads/columns, >=2 HMM sequences, and seed 1..2147483647 are required')
     positive = [args.inflation, args.evalue, args.nr_evalue, args.block_size, args.cdd_evalue]
@@ -192,7 +194,26 @@ def reports(args, tools, manifest):
         + ''.join('<th>'+h+'</th>' for h in header)+'</tr></thead><tbody>'+body+'</tbody></table></div>'+SEARCH+'</html>')
 
 
+def saved_results_mode(args):
+    if args.force:raise ValueError('Do not use --force with recovery/report refresh; these modes preserve saved analyses')
+    previous=args.output/'manifest.json'
+    if not previous.is_file() or json.loads(previous.read_text()).get('workflow')!='protein_families':
+        raise ValueError('Recovery/refresh needs an existing completed protein_pipeline output directory')
+    if args.threads<1 or args.sequence_max_edges<0:raise ValueError('threads >=1 and sequence-max-edges >=0 required')
+    manifest=dict(tool='protein_pipeline_saved_results',parameters={k:str(v) if isinstance(v,Path) else v for k,v in vars(args).items()},
+                  original_pipeline_manifest_sha256=sha256(previous),api_requests=0,
+                  skipped_analyses=['MCL','NR','domains','alignments','HMMs','trees'])
+    if args.rebuild_clustering_work:
+        from rebuild_clustering_work import rebuild
+        manifest['work_rebuild']=rebuild(args.input,args.output/'clustering',args.threads,args.tmpdir)
+    manifest['evidence_reports']=evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules)
+    dump(args.output/'report_refresh_manifest.json',manifest)
+    LOG.info('Saved-result update complete; original analysis manifests and family products preserved')
+
+
 def run(args):
+    if args.rebuild_clustering_work or args.refresh_reports:
+        return saved_results_mode(args)
     LOG.info('Checking protein FASTA, reference databases, and executable dependencies')
     tools, total = preflight(args)
     log = prepare_output(args.output, args.resume, args.force)
@@ -241,6 +262,8 @@ def run(args):
         manifest['csv_export'] = export_csvs(clustering/'membership.tsv', annotated/'annotations.tsv',
                                             domains, args.output/'cluster_csvs', args.resume or args.force)
         reports(args, tools, manifest)
+        manifest['evidence_reports'] = evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules)
+        add_index_links(args.output)
         manifest['output_sha256'] = {str(p.relative_to(args.output)): sha256(p) for p in
                                     [args.output/'cluster_summary.tsv', args.output/'index.html',
                                      *sorted((args.output/'families').glob('*/proteins.tsv')),
@@ -289,6 +312,12 @@ def main(argv=None):
     p.add_argument('--seed', type=int, default=DEFAULTS['seed'])
     p.add_argument('--skip-hmm', action='store_true', help='Still write and audit the curated alignment')
     p.add_argument('--skip-tree', action='store_true', help='FastTree is then optional')
+    mode=p.add_mutually_exclusive_group()
+    mode.add_argument('--rebuild-clustering-work',action='store_true',help='Existing run: rebuild only all-versus-all similarity work and evidence reports; preserve MCL groups and all downstream analyses')
+    mode.add_argument('--refresh-reports',action='store_true',help='Existing run: refresh evidence reports only; no search, alignment, HMM, tree or API calls')
+    p.add_argument('--cluster-predictions',type=Path,help='Optional saved model-prediction CSV; auto-detect a single standard prediction filename')
+    p.add_argument('--sequence-max-edges',type=int,default=50000,help='Sequence-report edge limit, 0 for all; all sequence dots are retained')
+    p.add_argument('--report-rules',type=Path,help='Optional configurable evidence/function JSON rules')
     g = p.add_mutually_exclusive_group()
     g.add_argument('--resume', action='store_true', help='Reuse matching searches and family sequence products after checksum checks')
     g.add_argument('--force', action='store_true', help='Recompute generated products in an existing output directory')
@@ -296,7 +325,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
     try:
         run(args)
-    except (ValueError, OSError, KeyError) as exc:
+    except (ValueError, OSError, KeyError, sqlite3.Error) as exc:
         LOG.error('%s', exc)
         return 2
     return 0
