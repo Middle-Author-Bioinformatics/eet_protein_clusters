@@ -113,7 +113,7 @@ def test_legacy_csv_reports_missing_motifs_and_unrelated_csv_is_ignored(tmp_path
     monkeypatch.setenv('OPENAI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, 'call_api', lambda *a: response())
     assert llm.main(argv(folder, output)+['--resume']) == 0
-    assert all('counts unavailable' in r['notes'] for r in csv_rows(output))
+    assert all('heme_motifs=unavailable' in r['notes'] for r in csv_rows(output))
 
 
 @pytest.mark.parametrize('result', [

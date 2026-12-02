@@ -11,10 +11,15 @@ files automatically in `cluster_csvs/`.
 **Draft gene/product labels from those CSVs:**
 [CSV_CLUSTER_PREDICTIONS.md](CSV_CLUSTER_PREDICTIONS.md) documents
 `predict_cluster_annotations.py`. This optional OpenAI Responses API helper
-writes `cluster,predicted_gene,predicted_product,notes`, uses a fixed conservative
-prompt and strict structured output, and supports dry runs and cached resuming.
+writes `cluster,predicted_gene,predicted_product,notes` using the most common
+observed product and supplied gene names. Notes are count/tie/same-protein
+heme/surface flags, without model-written commentary. `--local-only` produces
+this summary without API calls; API mode uses a fixed prompt, structured output
+and enforced votes, and supports dry runs and cached resuming.
 Only CSV evidence is sent; no sequences or searches. It reuses the existing
 API transport, needs no SDK, and never runs automatically within the pipeline.
+Existing exports have no explicit gene symbols: absent supplied gene columns,
+the gene result remains `unknown` rather than being inferred from a product.
 
 **End-to-end protein-family workflow:** [PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md)
 documents `protein_pipeline.py`: one protein FASTA -> MCL (inflation 2) -> NR
