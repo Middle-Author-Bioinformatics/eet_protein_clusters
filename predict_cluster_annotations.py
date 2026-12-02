@@ -185,7 +185,7 @@ def run(args):
         raise ValueError('--sequence-max-edges must be >= 0 (0 means all retained edges)')
     args.clustering = resolve_clustering(args.clustering, args.input.parent)
     if args.clustering:
-        LOG.info('Using saved protein graph: %s', args.clustering/'work/proteins.sqlite')
+        LOG.info('Using saved similarity data: %s', args.clustering)
     files = input_files(args.input)
     total = len(files)
     if args.max_clusters:
