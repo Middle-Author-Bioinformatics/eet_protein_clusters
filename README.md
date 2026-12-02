@@ -506,3 +506,13 @@ Primary documentation consulted:
 For publication, cite MCL (van Dongen 2008) and the protein-family application
 (Enright, van Dongen & Ouzounis 2002), plus DIAMOND, HMMER/PyHMMER and Pfam for the
 analyses actually used. Keep the manifests and chosen thresholds with the results.
+
+## Family evidence report from saved cluster predictions
+
+`predict_cluster_annotations.py` now produces an offline HTML network/table with
+structured surface-domain, canonical heme-motif and domain-prevalence fields.
+Use `--report-only` to refresh existing predictions without API requests or
+rerunning searches. Retained DIAMOND protein-pair identities organize MCL-family
+nodes; this is not genome ANI. Functional colors and reversible, configurable
+triage filters preserve the model-generated names. See
+[CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for commands and rules.

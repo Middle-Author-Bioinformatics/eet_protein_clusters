@@ -16,9 +16,11 @@ import os
 from pathlib import Path
 import re
 import sys
+import sqlite3
 
 from summarize_clusters_llm import APIError, API_URL, DEFAULT_MODEL, call_api, packed, save, sha256
 from cluster_annotation_votes import GENE_COLUMNS, reasoning_context, summarize
+from cluster_evidence_report import write_report, rules_from
 
 # Optional local-only alternative to the OPENAI_API_KEY environment variable.
 API_KEY = ""
@@ -174,6 +176,13 @@ def run(args):
     if (args.max_clusters < 0 or args.max_evidence_chars < 1000 or args.max_output_tokens < 128
             or args.retries < 0 or not math.isfinite(args.timeout) or args.timeout <= 0):
         raise ValueError('Invalid limits: clusters/retries>=0, evidence chars>=1000, output tokens>=128, timeout>0')
+    if not math.isfinite(args.report_min_identity) or not 0 <= args.report_min_identity <= 100:
+        raise ValueError('--report-min-identity must be between 0 and 100')
+    rules_from(args.report_rules)  # Reject malformed rules before any paid request.
+    if args.clustering is None and (args.input.parent/'clustering/work/proteins.sqlite').is_file():
+        args.clustering = args.input.parent/'clustering'
+    if args.clustering is not None and not (args.clustering/'work/proteins.sqlite').is_file():
+        raise ValueError('Missing --clustering work/proteins.sqlite; supply the completed MCL output folder')
     files = input_files(args.input)
     total = len(files)
     if args.max_clusters:
@@ -182,14 +191,18 @@ def run(args):
     # Validate every selected file before making any paid requests.
     for path in files:
         source_hash = sha256(path)
-        data = evidence(path, None if args.local_only else args.max_evidence_chars, local_only=args.local_only)
+        data = evidence(path, None if args.local_only or args.report_only else args.max_evidence_chars, local_only=args.local_only)
         ids = {row['protein_id'] for row in data['proteins']}
         if seen & ids:
             raise ValueError(f'{path}: protein IDs occur in more than one cluster CSV')
         seen.update(ids)
         if sha256(path) != source_hash:
             raise ValueError(f'{path}: changed while reading; use stable input CSVs')
-        prepared.append((path, source_hash, data, None if args.local_only else request_body(data, args)))
+        prepared.append((path, source_hash, data, None if args.local_only or args.report_only else request_body(data, args)))
+    if args.report_only:
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity)
+        LOG.info('Wrote %s from saved CSVs; no API requests or searches', report)
+        return 0
     work = args.output.with_name(args.output.stem+'_work')
     manifest_path = work/'manifest.json'
     if args.output.exists() or work.exists():
@@ -263,7 +276,10 @@ def run(args):
         manifest.update(status='dry_run' if args.dry_run else ('completed_with_errors' if errors else 'complete'),
                         errors=errors, completed_utc=datetime.now(timezone.utc).isoformat(), output_sha256=sha256(args.output))
         save(manifest_path, manifest)
-        LOG.info('Wrote %s', args.output)
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity)
+        manifest['html_report'] = str(report)
+        save(manifest_path, manifest)
+        LOG.info('Wrote %s and %s', args.output, report)
         return 2 if errors else 0
     except (Exception, KeyboardInterrupt) as exc:
         manifest.update(status='interrupted' if isinstance(exc, KeyboardInterrupt) else 'failed',
@@ -279,6 +295,10 @@ def main(argv=None):
     p.add_argument('--model', default=DEFAULT_MODEL, help='Pinned model supporting Responses structured outputs')
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='Save complete requests locally without any API calls or key')
+    mode.add_argument('--report-only', action='store_true', help='Regenerate HTML/evidence tables from existing --output CSV; no API calls, key or search required')
+    p.add_argument('--clustering', type=Path, help='Completed MCL folder containing work/proteins.sqlite; auto-detected beside cluster_csvs')
+    p.add_argument('--report-rules', type=Path, help='Custom JSON function/surface registry rules; default cluster_report_rules.json')
+    p.add_argument('--report-min-identity', type=float, default=35, help='Minimum individual retained protein-pair identity for report aggregation')
     mode.add_argument('--local-only', action='store_true', help='Compute the same votes and curated heme/surface flags without API calls or evidence-size cap')
     p.add_argument('--max-clusters', type=int, default=0, help='First N sorted cluster files; 0 means all')
     p.add_argument('--max-evidence-chars', type=int, default=200000, help='Reject larger complete payloads; never silently sample rows')
@@ -293,7 +313,7 @@ def main(argv=None):
     logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
     try:
         return run(args)
-    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, sqlite3.Error) as exc:
         key = os.environ.get('OPENAI_API_KEY', '').strip() or API_KEY.strip()
         LOG.error('%s', str(exc).replace(key, '[REDACTED]') if key else str(exc))
         return 2
