@@ -185,6 +185,8 @@ def metrics(data, prediction, rules):
                 notes=prediction.get('notes', ''), annotation_group=group, group=group_id,
                 color=category['color'] if category else ('#68737d' if group_id == 'mixed' else '#a3abb1'),
                 candidate_status=status, status_reason=reason,
+                separate_function_review=bool(category and category.get('review_separately')
+                    and concordant[category['id']]/n>=rules['category_min_fraction'] and not cytochrome_domains),
                 surface_domain='Yes' if surface else 'No', surface_proteins=surface,
                 heme_protein=('Yes' if any(motifs) else 'No') if available else 'Unavailable',
                 heme_proteins=sum(v > 0 for v in motifs) if available else None,

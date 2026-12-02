@@ -100,3 +100,12 @@ def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
             Path(os.environ['NETWORK_TEST_ARTIFACTS']).mkdir(exist_ok=True)
             page.screenshot(path=str(Path(os.environ['NETWORK_TEST_ARTIFACTS'])/'focused-family-triage.png'),full_page=True)
         assert not errors;browser.close()
+
+
+def test_known_abc_transport_is_separate_review_not_unknown_or_automatic_exclusion():
+    n=metric([row('a','ABC transporter ATP-binding protein',hemes=2,domains='ABC_tran [PF00005]')])
+    apply([n],{});assert n['screening_decision']=='other_function_review' and not n['focus']
+    n=metric([row('a','hypothetical protein',hemes=2,domains='ABC_tran [PF00005]')])
+    apply([n],{});assert n['focus']  # domain alone is not a concordant functional resolution
+    n=metric([row('a','ABC transporter ATP-binding protein',hemes=2,domains='ABC_tran [PF00005]|SLH')])
+    apply([n],{});assert n['screening_decision']=='eet_candidate'

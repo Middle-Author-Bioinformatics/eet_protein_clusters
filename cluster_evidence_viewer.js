@@ -53,7 +53,7 @@
   function pass(n){
     const q=$('search').value.trim().toLowerCase(),status=$('status').value,group=$('group').value;
     return (!q||[n.protein_id||'',n.top_nr_product||'',n.top_nr_taxon||'',n.cluster,n.predicted_product,n.predicted_gene,n.prevalent_domains,...n.domains.map(d=>d.name)].join(' ').toLowerCase().includes(q))&&
-      (group==='all'||n.group===group)&&($('cluster-filter').value==='all'||n.cluster===$('cluster-filter').value)&&(status==='focus'?n.focus:status==='excluded'?['unrelated_supported','excluded_manual'].includes(n.screening_decision):status==='alternative_redox'?n.screening_decision==='alternative_redox':status==='all'||(status==='retained'?n.candidate_status!=='deprioritized_alternative':sequenceMode&&status==='prioritize_surface_heme'?n.heme_surface_same_protein===1:n.candidate_status===status));
+      (group==='all'||n.group===group)&&($('cluster-filter').value==='all'||n.cluster===$('cluster-filter').value)&&(status==='focus'?n.focus:status==='excluded'?['unrelated_supported','excluded_manual'].includes(n.screening_decision):status==='other_function_review'?n.screening_decision==='other_function_review':status==='alternative_redox'?n.screening_decision==='alternative_redox':status==='all'||(status==='retained'?n.candidate_status!=='deprioritized_alternative':sequenceMode&&status==='prioritize_surface_heme'?n.heme_surface_same_protein===1:n.candidate_status===status));
   }
   function update(){
     visible=data.nodes.filter(pass);const ids=new Set(visible.map(nodeId));

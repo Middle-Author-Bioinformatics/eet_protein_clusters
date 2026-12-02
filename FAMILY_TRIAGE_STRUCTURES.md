@@ -74,6 +74,7 @@ view, rather than showing all functional families at once.
 | EET candidate | Included | Same-protein heme+binding evidence or a supported EET/metal-reduction annotation; hypothesis, not confirmation |
 | Unknown | Included | Unknown/DUF or general cytochrome family without a resolved specific role |
 | Mixed review | Included | Conflicting functional evidence or incomplete support for an alternative function |
+| Other annotated function | Separate review | Concordant ABC-transport product/domain evidence; retained for separate review, not declared biologically irrelevant |
 | Alternative redox | Separate view | Nitrogen, DMSO/TMAO or sulfur-redox families; not automatically declared unrelated to EET |
 | Supported unrelated function | Excluded from focused view | Strong concordant evidence for a different primary function under the direct EET-marker policy |
 | Reviewer retain/exclude | As specified | Explicit, reasoned curation recorded separately from automatic evidence |
@@ -85,7 +86,10 @@ Known heme counts are required. Same-protein heme+registered binding domains and
 cytochrome-family domains veto automatic exclusion. Default exclusion-enabled
 categories cover DNA/RNA/translation/DNA-binding regulators and chaperones.
 A generic ATPase, transport protein, DUF, short motif or isolated domain alone
-is not sufficient to exclude a family.
+is not sufficient to exclude a family. Concordant ABC-transport annotations are
+placed in a separate known-function review group, rather than mislabeled unknown
+or automatically excluded. Domain-only ABC calls remain in review, and
+heme/surface/cytochrome evidence protects potentially relevant variants.
 
 This is triage for candidate direct EET proteins, not a demonstration that an
 excluded family cannot have an indirect/regulatory role in EET. No source

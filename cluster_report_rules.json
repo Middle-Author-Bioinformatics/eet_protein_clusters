@@ -54,6 +54,15 @@
       "deprioritize": true
     },
     {
+      "id": "transport_machinery",
+      "label": "ABC transport machinery \u2014 separate review",
+      "color": "#477c9c",
+      "product_pattern": "\\bABC[- ](?:type[- ])?transporter\\b|\\bATP.binding cassette transporter\\b",
+      "domain_pattern": "\\bABC_tran\\b|\\bABC_transporter-like_ATP-bd\\b",
+      "deprioritize": false,
+      "review_separately": true
+    },
+    {
       "id": "cytochrome",
       "label": "Cytochrome / heme-family annotation",
       "color": "#8658a5",
@@ -75,6 +84,7 @@
     "https://www.ebi.ac.uk/interpro/entry/pfam/PF01476/",
     "https://www.ebi.ac.uk/interpro/entry/pfam/PF07501/",
     "https://www.ebi.ac.uk/interpro/entry/pfam/PF04203/",
-    "https://www.ncbi.nlm.nih.gov/gene/888743"
+    "https://www.ncbi.nlm.nih.gov/gene/888743",
+    "https://www.ebi.ac.uk/interpro/entry/pfam/PF00005/"
   ]
 }

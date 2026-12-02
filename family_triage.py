@@ -6,6 +6,7 @@ DECISIONS = {
  'eet_candidate': ('Candidate EET-related family', True, '#7b3294'),
  'unknown': ('Unknown / function unresolved', True, '#68737d'),
  'mixed_review': ('Mixed / conflicting evidence', True, '#cc8e27'),
+ 'other_function_review': ('Other annotated function — review separately', False, '#477c9c'),
  'alternative_redox': ('Alternative redox function — review separately', False, '#008c95'),
  'unrelated_supported': ('Excluded from direct EET screen: supported alternative function', False, '#c4cbd0'),
  'retained_manual': ('Retained by reviewer', True, '#477b41'),
@@ -46,6 +47,7 @@ def apply(nodes, overrides):
         if status=='deprioritized_alternative':decision='unrelated_supported'
         elif status in {'prioritize_surface_heme','review_eet_annotation'}:decision='eet_candidate'
         elif status=='review_alternative_redox':decision='alternative_redox'
+        elif node.get('separate_function_review'):decision='other_function_review'
         elif node['group']=='mixed' or (status=='review_function' and node['group']!='cytochrome'):decision='mixed_review'
         else:decision='unknown'  # Generic cytochrome / DUF is not a resolved EET function.
         reason=node['status_reason']
