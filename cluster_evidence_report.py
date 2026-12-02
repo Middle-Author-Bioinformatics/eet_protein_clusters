@@ -15,6 +15,7 @@ import re
 import sqlite3
 
 from cluster_annotation_votes import SURFACE_MODELS, clean, frequencies, MISSING
+from saved_similarity_graph import has_preview, fingerprint, open_graph
 
 REPORT_VERSION = 2
 NODE_FIELDS = ['cluster', 'n_proteins', 'predicted_gene', 'predicted_product', 'annotation_group',
@@ -52,10 +53,13 @@ def resolve_clustering(folder, input_parent):
                 return path.parent.parent
         except PermissionError as exc:
             raise ValueError(f'Cannot access saved protein graph: {path}; check directory/file read permissions') from exc
+    for candidate in [base,base/'clustering',base.parent if base.name=='work' else base]:
+        if has_preview(candidate):
+            return candidate
     if explicit:
         raise ValueError(f'Missing saved protein graph: {candidates[0]}. '
                          f'--clustering resolved to {base}. Check EET_RUN (it may be unset/stale), '
-                         'and supply the clustering folder or pipeline root containing work/proteins.sqlite. '
+                         'and supply the clustering folder or pipeline root containing work/proteins.sqlite or the exported membership/network TSVs. '
                          'No searches or API requests were made.')
     return None
 
@@ -232,8 +236,8 @@ def similarity_edges(folder, prepared, nodes, min_identity):
     if folder is None:
         return [], dict(available=False, reason='No clustering/work/proteins.sqlite supplied or found; sequence-similarity layout unavailable.')
     folder = Path(folder).resolve(); path = folder/'work/proteins.sqlite'
-    if not path.is_file():
-        raise ValueError(f'Missing protein graph: {path}. Supply the completed clustering folder, or omit --clustering for an annotation-only report.')
+    if not path.is_file() and not has_preview(folder):
+        raise ValueError(f'Missing protein graph or exported preview: {folder}; omit --clustering for an annotation-only report.')
     provenance = dict(available=True, path=str(path), min_identity=min_identity,
                       metric='Unweighted mean identity over retained between-member protein pairs (selected HSP per pair); not ANI or genome-wide AAI',
                       layout='One node per unchanged MCL cluster; schematic similarity springs; no calibrated spatial distances')
@@ -246,8 +250,9 @@ def similarity_edges(folder, prepared, nodes, min_identity):
         recorded = manifest.get('output_sha256', {}).get('membership.tsv')
         if recorded and (not (folder/'membership.tsv').is_file() or digest(folder/'membership.tsv') != recorded):
             raise ValueError('Clustering membership.tsv changed since its manifest; refusing stale similarity mapping')
-    stamp_before = (path.stat().st_size, path.stat().st_mtime_ns)
-    with sqlite3.connect(path.as_uri()+'?mode=ro', uri=True) as db:
+    source_before = fingerprint(folder)
+    with open_graph(folder) as (db,source_info):
+        provenance.update(source_info)
         select_graph(db, prepared)
         db.execute('''CREATE TEMP VIEW cross_edges AS
             SELECT CASE WHEN x.cluster<y.cluster THEN x.cluster ELSE y.cluster END source,
@@ -269,12 +274,11 @@ def similarity_edges(folder, prepared, nodes, min_identity):
                               max_identity=high, min_pair_coverage=cov, proteins_source=na, proteins_target=nb,
                               fraction_source=na/sizes[a], fraction_target=nb/sizes[b]))
         provenance['within_cluster_pairs'] = db.execute('SELECT COUNT(*) FROM main.edges e JOIN selected x ON x.n=e.a JOIN selected y ON y.n=e.b WHERE x.cluster=y.cluster').fetchone()[0]
-    if stamp_before != (path.stat().st_size, path.stat().st_mtime_ns):
-        raise ValueError('Protein graph changed during report generation; stop other graph writers and retry')
-    # Hash once for reproducible report provenance; no search is repeated.
-    provenance['database_sha256'] = digest(path)
-    if stamp_before != (path.stat().st_size, path.stat().st_mtime_ns):
-        raise ValueError('Protein graph changed while hashing; retry with a stable graph')
+    if source_before != fingerprint(folder):
+        raise ValueError('Saved similarity data changed during report generation; retry with stable files')
+    provenance['source_sha256'] = source_before
+    if path.is_file():
+        provenance['database_sha256'] = source_before[str(path.resolve())]
     return edges, provenance
 
 
@@ -302,7 +306,7 @@ def sequence_edges(folder, prepared, min_identity, maximum):
         return [], dict(available=False, total_edges=0, embedded_edges=0, truncated=False,
                         reason='Saved protein graph unavailable; sequence dots are an inventory, not a similarity layout.')
     path = Path(folder)/'work/proteins.sqlite'
-    with sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True) as db:
+    with open_graph(folder) as (db,source_info):
         select_graph(db, prepared)
         query = """ FROM main.edges e JOIN selected x ON x.n=e.a JOIN selected y ON y.n=e.b
                     JOIN proteins a ON a.n=e.a JOIN proteins b ON b.n=e.b
@@ -317,7 +321,7 @@ def sequence_edges(folder, prepared, min_identity, maximum):
             if not all(math.isfinite(v) for v in [identity,ca,cb]) or not 0<=identity<=100 or not 0<=ca<=1 or not 0<=cb<=1:
                 raise ValueError('Invalid numeric sequence graph edge')
             edges.append(dict(source=a,target=b,identity_percent=identity,coverage_a=ca,coverage_b=cb))
-    return edges, dict(available=True,total_edges=total,embedded_edges=len(edges),truncated=len(edges)<total,
+    return edges, dict(source_info,available=True,total_edges=total,embedded_edges=len(edges),truncated=len(edges)<total,
                        max_edges=maximum,selection='Strongest retained protein-pair identities, then internal endpoint IDs; all sequence nodes retained',
                        min_identity=min_identity,
                        metric='Pairwise amino-acid identity of the HSP retained by the original MCL graph; not ANI or genome-wide AAI')
@@ -347,7 +351,7 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     edges, similarity = similarity_edges(clustering, selected, nodes, min_identity)
     proteins = sequence_nodes(selected, rules)
     protein_edges, protein_similarity = sequence_edges(clustering, selected, min_identity, sequence_max_edges)
-    if clustering is not None and digest(Path(clustering)/'work/proteins.sqlite') != similarity['database_sha256']:
+    if clustering is not None and fingerprint(clustering) != similarity['source_sha256']:
         raise ValueError('Protein graph changed between family and sequence exports; retry with a stable graph')
     node_csv, edge_csv = csv_text(nodes, NODE_FIELDS), csv_text(edges, EDGE_FIELDS)
     html_path = output.with_suffix('.html')
@@ -384,7 +388,7 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
                     created_utc=datetime.now(timezone.utc).isoformat(), rules=rule_source,
                     rules_used=rules, similarity=similarity,
                     input_sha256={str(p):h for p,h,_,_ in selected}, predictions_sha256=digest(output),
-                    script_sha256=digest(Path(__file__)), viewer_sha256=digest(script_path), template_sha256=digest(template_path),
+                    script_sha256=digest(Path(__file__)), graph_reader_sha256=digest(Path(__file__).with_name('saved_similarity_graph.py')), viewer_sha256=digest(script_path), template_sha256=digest(template_path),
                     clusters=len(nodes), edges=len(edges), sequences=len(proteins), sequence_similarity=protein_similarity, api_requests=0,
                     output_sha256={str(p):digest(p) for p in [html_path, node_path, edge_path, sequence_path, sequence_csv_path, sequence_edges_path]})
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True)+'\n')

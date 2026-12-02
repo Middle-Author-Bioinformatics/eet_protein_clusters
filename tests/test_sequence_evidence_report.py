@@ -153,6 +153,13 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert not errors
         page.locator('#report-links a').click();page.wait_for_function('window.clusterEvidence.data.view==="families"')
         assert page.locator('#rows tr').count()==3
+        preview(out.parent/'clustering')
+        assert llm.main(['--input',str(out.parent/'cluster_csvs'),'--output',str(out),'--report-only'])==0
+        page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence')
+        assert 'Partial exported network' in page.locator('#count').inner_text()
+        assert 'Full SQLite similarity graph is missing' in page.locator('#layout-note').inner_text()
+        assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
+        assert page.evaluate('clusterEvidence.getVisible().edges.length')==2
         large=tmp_path/'large';(large/'cluster_csvs').mkdir(parents=True)
         with (large/'cluster_csvs/z.csv').open('w',newline='') as f:
             fields=[*llm.INPUT_FIELDS,'heme_motif_count'];w=csv.DictWriter(f,fields);w.writeheader()
@@ -169,3 +176,52 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         with open(dl.value.path(),newline='') as f:assert len(list(csv.DictReader(f)))==205
         assert not errors
         browser.close()
+
+
+def preview(root):
+    """Export only three of five node records and two of the eligible edges."""
+    import sqlite3
+    with sqlite3.connect(root/'work/proteins.sqlite') as db:
+        members=db.execute('SELECT p.original,m.cluster,p.n FROM proteins p JOIN membership m ON p.n=m.n ORDER BY p.n').fetchall()
+    def write(name,fields,rows):
+        with (root/name).open('w',newline='') as f:
+            w=csv.DictWriter(f,fields,delimiter='\t');w.writeheader();w.writerows(rows)
+    write('membership.tsv',['protein_id','cluster'],[dict(protein_id=p,cluster=c) for p,c,n in members])
+    write('protein_network_nodes.tsv',['id','protein_id','cluster'],[dict(id='node-'+str(n),protein_id=p,cluster=c) for p,c,n in members if n<=3])
+    write('protein_network_edges.tsv',['source','target','identity_percent','coverage_a','coverage_b'],[
+        dict(source='node-1',target='node-2',identity_percent=99,coverage_a=.99,coverage_b=.99),
+        dict(source='node-1',target='node-3',identity_percent=50,coverage_a=.8,coverage_b=.7)])
+    (root/'work/proteins.sqlite').rename(root/'work/proteins.backup.sqlite')
+
+
+def test_missing_work_graph_recovers_only_exported_links_and_keeps_all_dots(tmp_path,monkeypatch):
+    from saved_similarity_graph import fingerprint
+    folder,out,root=saved(tmp_path,monkeypatch)
+    preview(root);before=fingerprint(root)
+    assert report.resolve_clustering(root,tmp_path)==root
+    assert llm.main(['--input',str(folder),'--output',str(out),'--clustering',str(root),'--report-only'])==0
+    d=payload(out.with_name(out.stem+'_sequences.html'))
+    assert len(d['nodes'])==5
+    assert {(e['source'],e['target']) for e in d['edges']}=={('a','b'),('a','c')}
+    assert d['similarity']['source_scope']=='exported_preview'
+    assert not d['similarity']['complete_similarity_available']
+    assert d['similarity']['preview_proteins']==3 and d['similarity']['membership_proteins']==5
+    assert 'Unexported alignments are unavailable' in d['similarity']['source_notice']
+    assert fingerprint(root)==before and not (root/'work/proteins.sqlite').exists()
+    manifest=json.loads(out.with_name(out.stem+'_report_manifest.json').read_text())
+    assert len(manifest['similarity']['source_sha256'])==3 and manifest['api_requests']==0
+    # a-c was only 50%; the missing b-c 70% link must not be invented.
+    family=payload(out.with_suffix('.html'))
+    assert len(family['edges'])==1 and family['edges'][0]['mean_identity']==50
+
+
+@pytest.mark.parametrize('change',['membership','endpoint','coverage'])
+def test_bad_exported_preview_fails_instead_of_inventing_similarities(tmp_path,monkeypatch,change):
+    folder,out,root=saved(tmp_path,monkeypatch);preview(root)
+    if change=='membership':
+        p=root/'protein_network_nodes.tsv';p.write_text(p.read_text().replace('node-1\ta\tz','node-1\ta\twrong'))
+    elif change=='endpoint':
+        p=root/'protein_network_edges.tsv';p.write_text(p.read_text().replace('node-1\tnode-2','unknown\tnode-2'))
+    else:
+        p=root/'protein_network_edges.tsv';p.write_text(p.read_text().replace('0.99\t0.99','1.9\t0.99'))
+    assert llm.main(['--input',str(folder),'--output',str(out),'--report-only'])==2

@@ -318,3 +318,27 @@ database is present/readable. Do not rerun the full pipeline just to diagnose
 this: the check above distinguishes the expected file from its parent directory.
 Report-only requires no API key and does not modify the saved inference CSV or
 API caches. The inference prompt and model schema remain unchanged.
+
+### When `clustering/work/` is absent but network exports remain
+
+Some retained result folders contain the final `clusters/`, `membership.tsv`,
+`protein_network_nodes.tsv` and `protein_network_edges.tsv`, but no working
+SQLite database. The earlier report required that internal database and failed
+with the reported error; the clustering results themselves can still be intact.
+A directory listing cannot establish why working files are no longer present.
+
+The updated report automatically reuses these three exported TSVs if the full
+SQLite graph is unavailable. It validates memberships, node IDs, edge endpoints,
+identities and coverage, then reads them through a temporary in-memory index.
+It does not recreate or write a database in the run folder, rerun a search, or
+alter source tables. The same corrected `--report-only` command above applies.
+
+**These TSVs are earlier network previews, potentially sampled** (the older
+network's defaults were 1,000 displayed nodes and 5,000 edges). The fallback
+therefore always labels its source as an **exported preview**, never a recovered
+complete graph. Both reports display a partial-network notice and record source
+hashes and preview counts in the manifest. Every protein from the input CSVs
+still has a dot and its own evidence, including proteins outside that preview;
+only explicitly saved links are shown. Unexported alignments cannot be recovered
+from annotations or membership, and missing lines must not be interpreted as
+absence of sequence similarity.
