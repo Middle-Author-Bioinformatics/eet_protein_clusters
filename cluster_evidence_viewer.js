@@ -2,9 +2,30 @@
 (() => {
   const data=JSON.parse(document.getElementById('report-data').textContent);
   const $=id=>document.getElementById(id), canvas=$('network'),ctx=canvas.getContext('2d');
-  const byId=new Map(data.nodes.map(n=>[n.cluster,n]));
+  const sequenceMode=data.view==='sequences';
+  const nodeId=n=>sequenceMode?n.protein_id:n.cluster;
+  function labelColor(label){const numeric=/^cluster_(\d+)$/.exec(label);let h=2166136261;for(const c of label)h=Math.imul(h^c.charCodeAt(0),16777619);h^=h>>>16;const index=numeric?Number(numeric[1]):h>>>0;return `hsl(${(index*137.50776405)%360} 60% 43%)`;}
+  if(sequenceMode){
+    const families=new Map(data.clusters.map(n=>[n.cluster,n]));
+    data.nodes=data.nodes.map(row=>{
+      const family=families.get(row.cluster),known=row.heme_motif_count!==null;
+      return {...row,n_proteins:1,predicted_gene:family.predicted_gene,predicted_product:family.predicted_product,
+        notes:family.notes,group:family.group,annotation_group:family.annotation_group,color:family.color,
+        candidate_status:family.candidate_status,status_reason:family.status_reason,
+        cluster_color:labelColor(row.cluster),surface_proteins:row.surface_domain==='Yes'?1:0,
+        heme_protein:known?(row.heme_motif_count>0?'Yes':'No'):'Unavailable',
+        heme_proteins:known?(row.heme_motif_count>0?1:0):null,
+        heme_motifs_median:row.heme_motif_count,heme_motifs_min:row.heme_motif_count,heme_motifs_max:row.heme_motif_count,
+        heme_surface_same_protein:known?(row.heme_motif_count>0&&row.surface_domain==='Yes'?1:0):null,
+        g5_context_proteins:row.g5_context?1:0,sortase_machinery_proteins:row.sortase_machinery?1:0,
+        prevalent_domains:row.domains.join(' | '),domains:row.domains.map(name=>({name,proteins:1,fraction:1}))};
+    });
+    data.edges=data.edges.map(e=>({...e,mean_identity:e.identity_percent,protein_pairs:1}));
+  }
+  const byId=new Map(data.nodes.map(n=>[nodeId(n),n]));
   let visible=[],edges=[],camera={x:0,y:0,scale:1},selected=null,drag=null,ticks=0,sortKey='n_proteins',ascending=false;
-  let width=800,height=610,resizeTimer,layoutEpoch=0;
+  let width=800,height=610,resizeTimer,layoutEpoch=0,tablePage=0,updateTimer;
+  const pageSize=200;
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fmt=v=>v===null||v===undefined?'Unavailable':Number.isInteger(v)?String(v):Number(v).toFixed(1);
   const disposition={prioritize_surface_heme:'Review: same-protein heme + surface',review_eet_annotation:'Review: EET-related annotation',deprioritized_alternative:'Deprioritized: alternative function',review_alternative_redox:'Review: alternative redox',review_function:'Retained: annotated function',retain_unresolved:'Retained: unresolved'};
@@ -13,44 +34,55 @@
   function details(n,compact=false){
     const ds=compact?n.domains.filter(d=>d.fraction>=data.rules.prevalent_domain_min_fraction).slice(0,5):n.domains;
     const domains=ds.length?'<ul class="domain-list">'+ds.map(d=>`<li>${esc(d.name)} <span class="muted">${d.proteins}/${n.n_proteins} (${Math.round(d.fraction*100)}%)</span></li>`).join('')+'</ul>':'<p class="muted">None'+(compact?' at the prevalence threshold':' detected')+'</p>';
+    if(sequenceMode){
+      return `<h2>${esc(n.protein_id)}</h2><span class="badge">${esc(n.cluster)}</span><h3>Top NR product</h3><p>${esc(n.top_nr_product)}</p><p class="mini">NR hit organism: ${esc(n.top_nr_taxon)}</p><p class="mini">Cluster prediction: ${esc(n.predicted_gene)} — ${esc(n.predicted_product)}</p><dl class="facts"><dt>Surface-domain</dt><dd>${n.surface_domain}</dd><dt>Heme-protein (motif screen)</dt><dd>${esc(n.heme_protein)}</dd><dt># hemes: motif estimate</dt><dd>${fmt(n.heme_motif_count)}</dd><dt>Heme + surface, same protein</dt><dd>${n.heme_surface_same_protein===null?'Unavailable':n.heme_surface_same_protein?'Yes':'No'}</dd><dt>G5 / adhesive context</dt><dd>${n.g5_context?'Yes':'No'}</dd><dt>Sortase machinery</dt><dd>${n.sortase_machinery?'Yes':'No'}</dd></dl><h3>Protein domains</h3>${domains}<p class="mini">Cluster disposition: ${esc(disposition[n.candidate_status])}</p><div class="notes"><b>Cluster notes</b><p>${esc((compact&&n.notes.length>180?n.notes.slice(0,180)+'… (click for full notes)':n.notes)||'None')}</p></div>`;
+    }
     return `<h2>${esc(n.cluster)}</h2><strong>${esc(n.predicted_product||'Prediction unavailable')}</strong><p class="mini">${esc(n.predicted_gene||'Gene unavailable')} · ${n.n_proteins} proteins</p><span class="badge">${esc(n.annotation_group)}</span><dl class="facts"><dt>Surface-domain</dt><dd>${n.surface_domain} (${count(n.surface_proteins,n.n_proteins)})</dd><dt>Heme-protein (motif screen)</dt><dd>${esc(n.heme_protein)}${n.heme_proteins===null?'':` (${count(n.heme_proteins,n.n_proteins)})`}</dd><dt># hemes: motif estimate</dt><dd>${range(n)}${n.heme_motifs_median===null?'':' median; range'}</dd><dt>Heme + surface, same protein</dt><dd>${count(n.heme_surface_same_protein,n.n_proteins)}</dd><dt>G5 / adhesive context</dt><dd>${count(n.g5_context_proteins,n.n_proteins)}</dd><dt>Sortase machinery</dt><dd>${count(n.sortase_machinery_proteins,n.n_proteins)}</dd></dl><h3>${compact?'Prevalent':'All detected'} domains</h3>${domains}<p class="mini"><b>${esc(disposition[n.candidate_status])}</b></p>${compact?'':`<p class="mini">${esc(n.status_reason)}</p><details><summary>Observed NR labels and rule support</summary><ul>${n.product_counts.slice(0,30).map(p=>`<li>${esc(p.label)}: ${p.proteins}/${n.n_proteins}</li>`).join('')}</ul><p class="mini">Uninformative NR labels: ${n.uninformative_nr_proteins}/${n.n_proteins}. Rule-support counts: ${esc(JSON.stringify(n.category_counts))}. Concordant product + domain counts: ${esc(JSON.stringify(n.concordant_counts))}.</p></details>`}<div class="notes"><b>Other notes</b><p>${esc((compact&&n.notes.length>180?n.notes.slice(0,180)+'… (click for full notes)':n.notes)||'None')}</p></div>`;
   }
   function color(n){
+    if($('color').value==='cluster') return n.cluster_color;
     if($('color').value==='function') return n.color;
     let h=0;for(const c of n.predicted_product||'Unavailable')h=(Math.imul(31,h)+c.charCodeAt(0))|0;
     return `hsl(${(h>>>0)%360} 55% 43%)`;
   }
   function pass(n){
     const q=$('search').value.trim().toLowerCase(),status=$('status').value,group=$('group').value;
-    return (!q||[n.cluster,n.predicted_product,n.predicted_gene,n.prevalent_domains,...n.domains.map(d=>d.name)].join(' ').toLowerCase().includes(q))&&
-      (group==='all'||n.group===group)&&(status==='all'||(status==='retained'?n.candidate_status!=='deprioritized_alternative':n.candidate_status===status));
+    return (!q||[n.protein_id||'',n.top_nr_product||'',n.top_nr_taxon||'',n.cluster,n.predicted_product,n.predicted_gene,n.prevalent_domains,...n.domains.map(d=>d.name)].join(' ').toLowerCase().includes(q))&&
+      (group==='all'||n.group===group)&&($('cluster-filter').value==='all'||n.cluster===$('cluster-filter').value)&&(status==='all'||(status==='retained'?n.candidate_status!=='deprioritized_alternative':sequenceMode&&status==='prioritize_surface_heme'?n.heme_surface_same_protein===1:n.candidate_status===status));
   }
   function update(){
-    visible=data.nodes.filter(pass);const ids=new Set(visible.map(n=>n.cluster));
+    visible=data.nodes.filter(pass);const ids=new Set(visible.map(nodeId));
     const identity=Math.max(0,Math.min(100,Number($('identity').value)||0)),support=Math.max(1,Number($('support').value)||1);
     // Identity is a display cutoff on the precomputed mean, not a re-query of HSPs.
     edges=data.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)&&e.mean_identity>=identity&&e.protein_pairs>=support);
-    $('count').textContent=`${visible.length}/${data.nodes.length} clusters · ${visible.reduce((s,n)=>s+n.n_proteins,0).toLocaleString()} proteins · ${edges.length}/${data.edges.length} between-cluster edges. Isolated families remain visible.`;
-    const cats=new Map();for(const n of visible){const key=$('color').value==='function'?n.annotation_group:(n.predicted_product||'Unavailable');if(!cats.has(key))cats.set(key,n);}
+    $('count').textContent=sequenceMode?`${visible.length.toLocaleString()}/${data.nodes.length.toLocaleString()} sequence dots · ${new Set(visible.map(n=>n.cluster)).size} MCL clusters · ${edges.length.toLocaleString()}/${data.similarity.total_edges.toLocaleString()} retained edges shown. ${data.similarity.truncated?'HTML contains the strongest '+data.edges.length.toLocaleString()+' edges; sequence dots are not sampled.':''}`:`${visible.length}/${data.nodes.length} clusters · ${visible.reduce((s,n)=>s+n.n_proteins,0).toLocaleString()} proteins · ${edges.length}/${data.edges.length} between-cluster edges. Isolated families remain visible.`;
+    const cats=new Map();for(const n of visible){const key=$('color').value==='cluster'?n.cluster:$('color').value==='function'?n.annotation_group:(n.predicted_product||'Unavailable');if(!cats.has(key))cats.set(key,n);}
     $('legend').innerHTML=[...cats].slice(0,24).map(([k,n])=>`<span><i class="swatch" style="background:${color(n)}"></i>${esc(k)}</span>`).join('')+(cats.size>24?`<span>+ ${cats.size-24} labels; click a cluster for its annotation</span>`:'');
-    renderTable();layout();
-    if(selected&&!ids.has(selected.cluster)){$('details').innerHTML='<h2>Selection hidden by filters</h2>';selected=null;}
+    tablePage=0;renderTable();layout();
+    if(selected&&!ids.has(nodeId(selected))){$('details').innerHTML='<h2>Selection hidden by filters</h2>';selected=null;}
   }
   function renderTable(){
     const sorted=[...visible].sort((a,b)=>{const x=a[sortKey],y=b[sortKey];const d=typeof x==='number'&&typeof y==='number'?x-y:String(x??'').localeCompare(String(y??''));return (ascending?d:-d)||a.cluster.localeCompare(b.cluster);});
-    $('rows').innerHTML=sorted.map(n=>`<tr data-cluster="${esc(n.cluster)}"><td>${esc(n.cluster)}</td><td>${n.n_proteins}</td><td>${esc(n.predicted_gene)}</td><td>${esc(n.predicted_product)}</td><td>${esc(n.annotation_group)}</td><td>${esc(disposition[n.candidate_status])}</td><td>${n.surface_domain} (${n.surface_proteins}/${n.n_proteins})</td><td>${esc(n.heme_protein)}</td><td>${range(n)}</td><td>${esc(n.prevalent_domains||'None at threshold')}</td></tr>`).join('');
+    const pages=Math.max(1,Math.ceil(sorted.length/pageSize));tablePage=Math.min(tablePage,pages-1);
+    $('table-page').textContent=`Page ${tablePage+1}/${pages} · ${visible.length.toLocaleString()} rows; downloads include all filtered rows`;
+    $('table-prev').disabled=tablePage===0;$('table-next').disabled=tablePage===pages-1;
+    const slice=sorted.slice(tablePage*pageSize,(tablePage+1)*pageSize);
+    if(sequenceMode){$('rows').innerHTML=slice.map(n=>`<tr data-node="${esc(nodeId(n))}"><td>${esc(n.protein_id)}</td><td>${esc(n.cluster)}</td><td>${esc(n.top_nr_product)}</td><td>${esc(n.top_nr_taxon)}</td><td>${n.surface_domain}</td><td>${esc(n.heme_protein)}</td><td>${fmt(n.heme_motif_count)}</td><td>${esc(n.prevalent_domains||'None detected')}</td></tr>`).join('');return;}
+    $('rows').innerHTML=slice.map(n=>`<tr data-cluster="${esc(n.cluster)}"><td>${esc(n.cluster)}</td><td>${n.n_proteins}</td><td>${esc(n.predicted_gene)}</td><td>${esc(n.predicted_product)}</td><td>${esc(n.annotation_group)}</td><td>${esc(disposition[n.candidate_status])}</td><td>${n.surface_domain} (${n.surface_proteins}/${n.n_proteins})</td><td>${esc(n.heme_protein)}</td><td>${range(n)}</td><td>${esc(n.prevalent_domains||'None at threshold')}</td></tr>`).join('');
   }
   function select(id){selected=byId.get(id);if(selected){$('details').innerHTML=details(selected);draw();}}
   function layout(){
+    // Components use retained similarity links, never annotation/color groups.
+    // Large sequence views use static component placement and interactive zoom.
     // Initialize each connected component separately, then relax springs and
     // local spatial-grid repulsion. Function colors never determine positions.
-    const adj=new Map(visible.map(n=>[n.cluster,[]]));for(const e of edges){adj.get(e.source).push(e.target);adj.get(e.target).push(e.source);}
+    const adj=new Map(visible.map(n=>[nodeId(n),[]]));for(const e of edges){adj.get(e.source).push(e.target);adj.get(e.target).push(e.source);}
     const seen=new Set(),components=[];
-    for(const n of visible){if(seen.has(n.cluster))continue;const list=[n.cluster];seen.add(n.cluster);for(let i=0;i<list.length;i++)for(const j of adj.get(list[i]))if(!seen.has(j)){seen.add(j);list.push(j);}components.push(list);}
+    for(const n of visible){if(seen.has(nodeId(n)))continue;const list=[nodeId(n)];seen.add(nodeId(n));for(let i=0;i<list.length;i++)for(const j of adj.get(list[i]))if(!seen.has(j)){seen.add(j);list.push(j);}components.push(list);}
     components.sort((a,b)=>b.length-a.length||a[0].localeCompare(b[0]));
     const target=Math.max(800,Math.sqrt(visible.length)*75);let x=0,y=0,rowh=0;
     for(const component of components){const side=Math.max(55,Math.sqrt(component.length)*47);if(x+side>target&&x){x=0;y+=rowh+35;rowh=0;}for(let i=0;i<component.length;i++){const n=byId.get(component[i]),angle=i*2.399963229728653,r=component.length>1?Math.sqrt(i)*20:0;n.x=x+side/2+r*Math.cos(angle);n.y=y+side/2+r*Math.sin(angle);n.homeX=x+side/2;n.homeY=y+side/2;n.vx=n.vy=0;}x+=side+35;rowh=Math.max(rowh,side);}
-    ticks=0;const epoch=++layoutEpoch;fit();if(edges.length)requestAnimationFrame(()=>relax(epoch));else draw();
+    ticks=0;const epoch=++layoutEpoch;fit();if(edges.length&&visible.length<=10000)requestAnimationFrame(()=>relax(epoch));else draw();
   }
   function relax(epoch){
     if(epoch!==layoutEpoch)return;
@@ -71,8 +103,8 @@
   function point(n){return {x:n.x*camera.scale+camera.x,y:n.y*camera.scale+camera.y};}
   function draw(){
     ctx.clearRect(0,0,width,height);ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);
-    for(const e of edges){const a=point(byId.get(e.source)),b=point(byId.get(e.target));ctx.lineWidth=.5+Math.min(7,Math.log2(e.protein_pairs+1));ctx.strokeStyle=selected&&(e.source===selected.cluster||e.target===selected.cluster)?'#395570bb':'#9cabb940';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();}
-    for(const n of visible){const p=point(n),r=radius(n)*Math.min(1.4,Math.max(.35,camera.scale));ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fillStyle=color(n);ctx.fill();if(selected===n){ctx.lineWidth=2;ctx.strokeStyle='#172b3c';ctx.stroke();}if(visible.length<35){ctx.fillStyle='#29465e';ctx.font='11px system-ui';ctx.fillText(n.cluster,p.x+r+3,p.y+4);}}
+    for(const e of edges){const a=point(byId.get(e.source)),b=point(byId.get(e.target));ctx.lineWidth=sequenceMode?.4+2.6*e.identity_percent/100:.5+Math.min(7,Math.log2(e.protein_pairs+1));ctx.strokeStyle=selected&&(e.source===nodeId(selected)||e.target===nodeId(selected))?'#395570bb':'#9cabb940';ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();}
+    for(const n of visible){const p=point(n),r=radius(n)*Math.min(1.4,Math.max(.35,camera.scale));ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);ctx.fillStyle=color(n);ctx.fill();if(selected===n){ctx.lineWidth=2;ctx.strokeStyle='#172b3c';ctx.stroke();}if(visible.length<35){ctx.fillStyle='#29465e';ctx.font='11px system-ui';ctx.fillText(nodeId(n),p.x+r+3,p.y+4);}}
     if(!visible.length){ctx.fillStyle='#617487';ctx.font='16px system-ui';ctx.fillText('No clusters match these filters',30,45);}
   }
   function hit(x,y){let best=null,distance=Infinity;for(const n of visible){const p=point(n),d=Math.hypot(p.x-x,p.y-y);if(d<radius(n)*Math.min(1.4,Math.max(.35,camera.scale))+5&&d<distance){best=n;distance=d;}}return best;}
@@ -80,19 +112,31 @@
   function makeCSV(rows,fields){const cell=v=>'"'+String(v??'').replace(/"/g,'""')+'"';return [fields.map(cell).join(','),...rows.map(r=>fields.map(f=>cell(r[f])).join(','))].join('\r\n')+'\r\n';}
   canvas.addEventListener('pointerdown',e=>{const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;drag={node:hit(x,y),x,y,moved:false};canvas.setPointerCapture(e.pointerId);$('tooltip').style.display='none';});
   canvas.addEventListener('pointermove',e=>{const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;if(drag){const dx=x-drag.x,dy=y-drag.y;if(Math.hypot(dx,dy)>1)drag.moved=true;if(drag.node){drag.node.x+=dx/camera.scale;drag.node.y+=dy/camera.scale;}else{camera.x+=dx;camera.y+=dy;}drag.x=x;drag.y=y;draw();return;}const n=hit(x,y);$('tooltip').style.display=n?'block':'none';if(n){$('tooltip').innerHTML=details(n,true);$('tooltip').style.left=`${Math.max(0,Math.min(width-345,x+15))}px`;$('tooltip').style.top=`${Math.max(0,Math.min(height-400,y+10))}px`;}});
-  canvas.addEventListener('pointerup',()=>{if(drag&&!drag.moved&&drag.node)select(drag.node.cluster);drag=null;});
+  canvas.addEventListener('pointerup',()=>{if(drag&&!drag.moved&&drag.node)select(nodeId(drag.node));drag=null;});
   canvas.addEventListener('pointercancel',()=>{drag=null;});canvas.addEventListener('pointerleave',()=>{$('tooltip').style.display='none';});
   canvas.addEventListener('wheel',e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,old=camera.scale;camera.scale=Math.max(.02,Math.min(15,old*Math.exp(-e.deltaY*.001)));camera.x=x-(x-camera.x)*camera.scale/old;camera.y=y-(y-camera.y)*camera.scale/old;draw();},{passive:false});
-  $('rows').addEventListener('click',e=>{const row=e.target.closest('tr[data-cluster]');if(row)select(row.dataset.cluster);});
-  for(const th of document.querySelectorAll('[data-sort]'))th.addEventListener('click',()=>{ascending=sortKey===th.dataset.sort?!ascending:true;sortKey=th.dataset.sort;renderTable();});
-  for(const id of ['search','status','group','color','identity','support'])$(id).addEventListener(id==='search'||id==='identity'||id==='support'?'input':'change',update);
-  $('reset').addEventListener('click',()=>{$('search').value='';$('status').value='all';$('group').value='all';$('identity').value=data.similarity.min_identity??35;$('support').value=2;update();});
-  $('download').addEventListener('click',()=>download(makeCSV(visible,data.node_csv.split(/\r?\n/)[0].split(',')),'visible_cluster_evidence.csv'));
-  $('download-edges').addEventListener('click',()=>download(makeCSV(edges,data.edge_csv.split(/\r?\n/)[0].split(',')),'visible_cluster_similarity.csv'));
+  $('rows').addEventListener('click',e=>{const row=e.target.closest('tr[data-node],tr[data-cluster]');if(row)select(row.dataset.node||row.dataset.cluster);});
+
+  for(const id of ['search','status','group','cluster-filter','color','identity','support'])$(id).addEventListener(id==='search'||id==='identity'||id==='support'?'input':'change',()=>{clearTimeout(updateTimer);if(data.nodes.length>10000&&id==='search')updateTimer=setTimeout(update,200);else update();});
+  $('reset').addEventListener('click',()=>{$('search').value='';$('status').value='all';$('group').value='all';$('cluster-filter').value='all';$('identity').value=data.similarity.min_identity??35;$('support').value=sequenceMode?1:2;update();});
+  $('download').addEventListener('click',()=>download(makeCSV(sequenceMode?visible.map(n=>({...n,domains:n.domains.map(d=>d.name).join(' | ')})):visible,data.node_csv.split(/\r?\n/)[0].split(',')),sequenceMode?'visible_sequence_evidence.csv':'visible_cluster_evidence.csv'));
+  $('download-edges').addEventListener('click',()=>download(makeCSV(edges,data.edge_csv.split(/\r?\n/)[0].split(',')),sequenceMode?'visible_sequence_similarity.csv':'visible_cluster_similarity.csv'));
   const groups=new Map(data.nodes.map(n=>[n.group,n.annotation_group]));for(const [value,label]of [...groups].sort((a,b)=>a[1].localeCompare(b[1]))){const o=document.createElement('option');o.value=value;o.textContent=label;$('group').append(o);}
+  for(const id of [...new Set(data.nodes.map(n=>n.cluster))].sort()){const o=document.createElement('option');o.value=id;o.textContent=id;$('cluster-filter').append(o);}
+  const nav=document.createElement('a');nav.textContent=sequenceMode?'Family overview':'Sequence view (colored by cluster)';nav.href=sequenceMode?data.family_report:data.sequence_report;$('report-links').append(nav);
+  if(sequenceMode){
+    document.title='EET protein sequences — MCL clusters';$('report-title').textContent='EET protein sequences';
+    $('report-description').textContent='One dot per protein sequence. Color = MCL cluster. Every sequence from the selected prediction clusters is retained, including singletons.';
+    canvas.setAttribute('aria-label','Protein sequence similarity network');
+    const o=document.createElement('option');o.value='cluster';o.textContent='MCL cluster';$('color').prepend(o);$('color').value='cluster';
+    $('support-control').hidden=true;$('support').value=1;
+    $('table-head').innerHTML='<tr><th data-sort="protein_id">Protein</th><th data-sort="cluster">MCL cluster</th><th data-sort="top_nr_product">Top NR product</th><th data-sort="top_nr_taxon">NR hit organism</th><th data-sort="surface_domain">Surface domain</th><th data-sort="heme_protein">Heme protein</th><th data-sort="heme_motif_count">Heme motifs</th><th>Protein domains</th></tr>';
+  }
+  $('table-prev').addEventListener('click',()=>{tablePage--;renderTable();});$('table-next').addEventListener('click',()=>{tablePage++;renderTable();});
+  for(const th of document.querySelectorAll('[data-sort]'))th.addEventListener('click',()=>{ascending=sortKey===th.dataset.sort?!ascending:true;sortKey=th.dataset.sort;renderTable();});
   $('identity').value=data.similarity.min_identity??35;
-  $('layout-note').textContent=data.similarity.available?'Links summarize retained DIAMOND protein pairs. Line width = pair count (log scale); spring length uses mean identity. Positions are schematic, with no calibrated distance or ANI axes. One-pair links are hidden by default.':'Sequence similarity unavailable. Dots are an inventory layout only; no similarity is inferred from annotations.';
-  $('methods').innerHTML='<ul>'+data.limitations.map(x=>`<li>${esc(x)}</li>`).join('')+`<li>Functional group: one nonconflicting product/domain category in at least ${Math.round(data.rules.category_min_fraction*100)}% of all proteins. Deprioritization additionally needs concordant product AND domain evidence within at least ${Math.round(data.rules.deprioritize_min_fraction*100)}%, known motif counts, no registered same-protein heme+surface combination and no detected cytochrome-family domains. Only rule categories explicitly marked for deprioritization qualify.</li><li>Prevalent domains: detected in at least ${Math.round(data.rules.prevalent_domain_min_fraction*100)}% of proteins; repeats count once per protein.</li><li>${esc(data.similarity.reason||data.similarity.metric)}. Missing cross-family edges may reflect the original search filters; this is not an exhaustive representative-sequence alignment.</li><li>The identity control filters edges by their precomputed mean over pairs passing the report-generation cutoff; it does not reapply individual HSP filters. Edge details are in the downloadable table.</li></ul><details><summary>Exact configured screening rules</summary><pre id="rule-source"></pre></details>`;
+  $('layout-note').textContent=sequenceMode?(data.similarity.available?'Links are retained DIAMOND protein-pair alignments. Line width increases with amino-acid identity. Components use the exported edges; positions are schematic, not ANI distances. Force relaxation is disabled above 10,000 visible sequences.':data.similarity.reason):data.similarity.available?'Links summarize retained DIAMOND protein pairs. Line width = pair count (log scale); spring length uses mean identity. Positions are schematic, with no calibrated distance or ANI axes. One-pair links are hidden by default.':'Sequence similarity unavailable. Dots are an inventory layout only; no similarity is inferred from annotations.';
+  $('methods').innerHTML='<ul>'+data.limitations.map(x=>`<li>${esc(x)}</li>`).join('')+`<li>Functional group: one nonconflicting product/domain category in at least ${Math.round(data.rules.category_min_fraction*100)}% of all proteins. Deprioritization additionally needs concordant product AND domain evidence within at least ${Math.round(data.rules.deprioritize_min_fraction*100)}%, known motif counts, no registered same-protein heme+surface combination and no detected cytochrome-family domains. Only rule categories explicitly marked for deprioritization qualify.</li><li>Prevalent domains: detected in at least ${Math.round(data.rules.prevalent_domain_min_fraction*100)}% of proteins; repeats count once per protein.</li><li>${esc(data.similarity.reason||data.similarity.metric)}. ${sequenceMode?'Sequence edges include within-cluster and between-cluster pairs; no self-pairs. The browser identity filter applies to each protein pair. Edge capping can split displayed components; it never removes a sequence dot.':''} Missing cross-family edges may reflect the original search filters; this is not an exhaustive representative-sequence alignment.</li>${sequenceMode?'':'<li>The identity control filters edges by their precomputed mean over pairs passing the report-generation cutoff; it does not reapply individual HSP filters. Edge details are in the downloadable table.</li>'}</ul><details><summary>Exact configured screening rules</summary><pre id="rule-source"></pre></details>`;
   $('rule-source').textContent=JSON.stringify(data.rules,null,2);
   function resize(){const rect=canvas.getBoundingClientRect();width=rect.width;height=rect.height;const dpr=window.devicePixelRatio||1;canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);fit();}
   window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(resize,100);});

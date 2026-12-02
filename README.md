@@ -516,3 +516,9 @@ rerunning searches. Retained DIAMOND protein-pair identities organize MCL-family
 nodes; this is not genome ANI. Functional colors and reversible, configurable
 triage filters preserve the model-generated names. See
 [CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for commands and rules.
+
+The companion `OUTPUT_STEM_sequences.html` provides **one dot per protein,
+colored by MCL cluster**, with a cluster selector and protein-specific annotation,
+domain and motif details. All sequence dots are retained; `--sequence-max-edges`
+controls only the edge display. Both reports can be regenerated with
+`--report-only` and no API key. Use the actual saved prediction CSV at `--output`.
