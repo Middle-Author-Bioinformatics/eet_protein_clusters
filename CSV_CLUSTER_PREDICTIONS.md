@@ -54,6 +54,14 @@ Python >=3.9's standard library is sufficient. Keep the repository modules
 alongside the helper; it imports the existing API transport and evidence
 utilities. No SDK or additional software installation is required.
 
+Every run also writes an interactive HTML family evidence report and structured
+evidence/edge CSVs. For a saved prediction CSV, `--report-only` generates these
+without calling the API or changing gene/product predictions. Supply
+`--clustering "$EET_RUN/clustering"` for the protein-similarity layout.
+See [CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for exact commands,
+structured hover fields and configurable functional screening rules.
+This report addition does not change the inference prompt or JSON schema.
+
 ## Fresh API inference for your existing CSVs
 
 Use your actual run directory. For the deduplicated collection:
