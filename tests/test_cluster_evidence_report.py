@@ -178,7 +178,13 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
             w=csv.DictWriter(f,list(rows[0]));w.writeheader();w.writerows(rows)
     with output.open('w',newline='') as f:
         w=csv.DictWriter(f,llm.FIELDS);w.writeheader();w.writerows(dict(cluster=c,predicted_gene='unknown',predicted_product='Test product',notes='Useful note') for c in groups)
-    assert llm.main(argv(folder,output)+['--report-only'])==0
+    clustering=tmp_path/'clustering';(clustering/'work').mkdir(parents=True)
+    with sqlite3.connect(clustering/'work/proteins.sqlite') as db:
+        db.executescript('CREATE TABLE proteins(n INTEGER PRIMARY KEY,original TEXT); CREATE TABLE membership(n INTEGER PRIMARY KEY,cluster TEXT); CREATE TABLE edges(a INTEGER,b INTEGER,identity_percent REAL,coverage_a REAL,coverage_b REAL);')
+        db.executemany('INSERT INTO proteins VALUES(?,?)',[(1,'a'),(2,'b'),(3,'c')])
+        db.executemany('INSERT INTO membership VALUES(?,?)',[(1,'c1'),(2,'c2'),(3,'c3')])
+        db.execute('INSERT INTO edges VALUES(1,2,50,.8,.7)')
+    assert llm.main(argv(folder,output)+['--report-only','--clustering',str(clustering)])==0
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
         page=browser.new_page(viewport={'width':1450,'height':1100},offline=True,accept_downloads=True)
@@ -202,6 +208,15 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         page.locator('#reset').click();page.locator('#search').fill('SLH');assert page.locator('#rows tr').count()==1
         page.locator('#reset').click();page.locator('#color').select_option('annotation')
         assert len(page.locator('#legend span').all_inner_texts())==1
+        assert page.evaluate('clusterEvidence.getVisible().edges.length')==0  # one-pair noise hidden by default
+        page.locator('#support').fill('1')
+        assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
+        page.locator('#identity').fill('60')
+        assert page.evaluate('clusterEvidence.getVisible().edges.length')==0
+        page.locator('#identity').fill('35')
+        with page.expect_download() as download:page.locator('#download-edges').click()
+        with open(download.value.path(),newline='') as f:exported=list(csv.DictReader(f))
+        assert len(exported)==1 and exported[0]['source']=='c1' and exported[0]['mean_identity']=='50'
         assert not errors
         artifact=os.environ.get('NETWORK_TEST_ARTIFACTS')
         if artifact:
