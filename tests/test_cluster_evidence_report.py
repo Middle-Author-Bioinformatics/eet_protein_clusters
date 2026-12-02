@@ -189,7 +189,7 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
         page=browser.new_page(viewport={'width':1450,'height':1100},offline=True,accept_downloads=True)
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-        page.goto(output.with_suffix('.html').as_uri());page.wait_for_function('window.clusterEvidence')
+        page.goto(output.with_suffix('.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert page.locator('#rows tr').count()==3
         point=page.evaluate('clusterEvidence.point("c1")');box=page.locator('canvas').bounding_box()
         page.mouse.move(box['x']+point['x'],box['y']+point['y'])
@@ -205,8 +205,8 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         with page.expect_download() as download:page.locator('#download').click()
         with open(download.value.path(),newline='') as f:rows=list(csv.DictReader(f))
         assert len(rows)==1 and rows[0]['cluster']=='c2' and rows[0]['notes']=='Useful note'
-        page.locator('#reset').click();page.locator('#search').fill('SLH');assert page.locator('#rows tr').count()==1
-        page.locator('#reset').click();page.locator('#color').select_option('annotation')
+        page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#search').fill('SLH');assert page.locator('#rows tr').count()==1
+        page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#color').select_option('annotation')
         assert len(page.locator('#legend span').all_inner_texts())==1
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==0  # one-pair noise hidden by default
         page.locator('#support').fill('1')

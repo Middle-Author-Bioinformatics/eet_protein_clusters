@@ -1,0 +1,102 @@
+import csv
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from test_cluster_votes import row
+from test_cluster_evidence_report import metric,payload
+from family_triage import apply,read_decisions
+import predict_cluster_annotations as llm
+
+
+def test_focus_exclusion_unknown_and_other_redox_are_distinct():
+    nodes=[metric([row('a','DnaJ chaperone',hemes=2,domains='DnaJ')]),
+           metric([row('b','hypothetical protein',hemes=2,domains='DUF999')]),
+           metric([row('c','cytochrome c nitrite reductase NrfA',hemes=4,domains='NrfA-like')]),
+           metric([row('d',hemes=4,domains='SLH')])]
+    for i,n in enumerate(nodes):n['cluster']='c'+str(i)
+    apply(nodes,{})
+    assert [n['screening_decision'] for n in nodes]==['unrelated_supported','unknown','alternative_redox','eet_candidate']
+    assert [n['focus'] for n in nodes]==[False,True,False,True]
+    assert nodes[0]['predicted_gene']=='modelGene' and nodes[0]['notes']=='Model note'
+
+
+def test_heme_surface_and_cytochrome_guards_and_unknown_domains():
+    n=metric([row('a','DnaJ chaperone',hemes=2,domains='DnaJ|SLH')])
+    apply([n],{});assert n['focus'] and n['screening_decision']=='eet_candidate'
+    n=metric([row('a','DnaJ chaperone',hemes=2)])
+    apply([n],{});assert n['focus']  # incomplete support is review, not automatic exclusion
+
+
+def test_mtra_gene_name_ambiguity_needs_redox_context():
+    a=metric([row('a','DNA-binding response regulator MtrA',hemes=2,domains='Trans_reg_C')])
+    assert a['group']!='eet_annotation'
+    apply([a],{});assert a['screening_decision']=='unrelated_supported'
+    b=metric([row('b','Decaheme cytochrome c MtrA',hemes=10)])
+    assert b['group']=='eet_annotation'
+
+
+def test_manual_decisions_are_audited_and_do_not_change_model_label(tmp_path):
+    path=tmp_path/'review.csv';path.write_text('cluster,decision,reason\nc1,exclude,Reviewed alternative function\n')
+    decisions=read_decisions(path,{'c1'})
+    n=metric([row('a',hemes=2,domains='SLH')]);n['cluster']='c1'
+    apply([n],decisions)
+    assert n['decision_source']=='reviewer_override' and n['screening_decision']=='excluded_manual'
+    assert n['predicted_product']=='Model product' and n['heme_surface_same_protein']==1
+    path.write_text('cluster,decision,reason\nc1,exclude,\n')
+    with pytest.raises(ValueError):read_decisions(path,{'c1'})
+    path.write_text('cluster,decision,reason\nwrong,retain,Review\n')
+    with pytest.raises(ValueError):read_decisions(path,{'c1'})
+
+
+def sample(tmp_path):
+    folder=tmp_path/'csv';folder.mkdir();out=tmp_path/'prediction.csv'
+    groups={'a':[row('p1','DnaJ chaperone',hemes=2,domains='DnaJ')],
+            'b':[row('p2','hypothetical protein',hemes=2)],
+            'c':[row('p3','cytochrome c',hemes=3,domains='SLH')]}
+    for cluster,rows in groups.items():
+        with (folder/(cluster+'.csv')).open('w',newline='') as f:
+            w=csv.DictWriter(f,list(rows[0]));w.writeheader();w.writerows(rows)
+    with out.open('w',newline='') as f:
+        w=csv.DictWriter(f,llm.FIELDS);w.writeheader();w.writerows(dict(cluster=c,predicted_gene='modelGene',predicted_product='Model product',notes='Model note') for c in groups)
+    return folder,out
+
+
+def test_triage_exports_and_focused_membership_keep_every_source_record(tmp_path,monkeypatch):
+    folder,out=sample(tmp_path)
+    monkeypatch.setattr(llm,'call_api',lambda *a:pytest.fail('Report only must not call model'))
+    assert llm.main(['--input',str(folder),'--output',str(out),'--report-only'])==0
+    d=payload(out.with_suffix('.html'))
+    assert d['default_view']=='focus' and len(d['nodes'])==3
+    assert sum(n['focus'] for n in d['nodes'])==2
+    with out.with_name(out.stem+'_focus_membership.tsv').open() as f:focus=list(csv.DictReader(f,delimiter='\t'))
+    assert {r['protein_id'] for r in focus}=={'p2','p3'}
+    with out.with_name(out.stem+'_triage.csv').open() as f:assert len(list(csv.DictReader(f)))==3
+
+
+def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
+    executable=os.environ.get('EET_BROWSER_EXECUTABLE')
+    if not executable:
+        if os.environ.get('REQUIRE_BROWSER_TESTS'):pytest.fail('Browser required')
+        pytest.skip('Set EET_BROWSER_EXECUTABLE')
+    from playwright.sync_api import sync_playwright
+    folder,out=sample(tmp_path)
+    assert llm.main(['--input',str(folder),'--output',str(out),'--report-only'])==0
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
+        page=browser.new_page(viewport={'width':1450,'height':1100},offline=True)
+        errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+        page.goto(out.with_suffix('.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()')
+        assert page.locator('#status').input_value()=='focus'
+        assert page.locator('#rows tr').count()==2 and page.locator('#lock-layout').is_checked()
+        before=page.evaluate('clusterEvidence.coordinates()')
+        page.locator('#status').select_option('all');assert page.locator('#rows tr').count()==3
+        page.locator('#status').select_option('excluded');assert page.locator('#rows tr').count()==1
+        assert page.evaluate('clusterEvidence.coordinates()')==before
+        page.locator('#reset').click();assert page.locator('#rows tr').count()==2
+        if os.environ.get('NETWORK_TEST_ARTIFACTS'):
+            Path(os.environ['NETWORK_TEST_ARTIFACTS']).mkdir(exist_ok=True)
+            page.screenshot(path=str(Path(os.environ['NETWORK_TEST_ARTIFACTS'])/'focused-family-triage.png'),full_page=True)
+        assert not errors;browser.close()

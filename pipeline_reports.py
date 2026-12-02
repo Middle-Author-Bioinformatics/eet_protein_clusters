@@ -8,7 +8,7 @@ from predict_cluster_annotations import input_files, evidence
 from common import LOG, sha256
 
 
-def generate(output, predictions_path=None, sequence_max_edges=50000, rules=None):
+def generate(output, predictions_path=None, sequence_max_edges=50000, rules=None, family_decisions=None, structures=None):
     output=Path(output).resolve();folder=output/'cluster_csvs'
     if not folder.is_dir():
         export_csvs(output/'clustering/membership.tsv',output/'nr_annotated/annotations.tsv',
@@ -37,7 +37,7 @@ def generate(output, predictions_path=None, sequence_max_edges=50000, rules=None
         # functional color rules still evaluate observed products/domains.
         predictions={cluster:dict(predicted_gene='',predicted_product='',notes='') for cluster in clusters}
     report=write_report(output/'cluster_report.csv',prepared,output/'clustering',rules,
-                        0,sequence_max_edges,predictions=predictions,prediction_source=predictions_path)
+                        0,sequence_max_edges,predictions=predictions,prediction_source=predictions_path,family_decisions=family_decisions,structures=structures)
     LOG.info('Family evidence report: %s',report)
     LOG.info('Sequence evidence report: %s',output/'cluster_report_sequences.html')
     return json.loads((output/'cluster_report_report_manifest.json').read_text())

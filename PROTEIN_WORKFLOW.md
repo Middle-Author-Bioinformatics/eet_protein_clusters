@@ -367,3 +367,9 @@ when reconstructing a graph, also retain `diamond_hits.tsv` and its
 `diamond.stage.json` cache stamp. Original FASTA/mapping/manifests are needed to
 validate these files. Archive work rather than deleting it if you want full
 resume capability; final network TSVs can be sampled previews.
+
+Default evidence reports now open on the focused EET/unknown/mixed family set,
+with exclusion reasons in `cluster_report_triage.csv` and a review-decision
+CSV template. `--family-decisions` and `--structures` are supported by normal
+runs and `--refresh-reports`; neither adds API inference or structural searches
+to the default pipeline. See [FAMILY_TRIAGE_STRUCTURES.md](FAMILY_TRIAGE_STRUCTURES.md).

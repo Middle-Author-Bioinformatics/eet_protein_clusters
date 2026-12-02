@@ -206,7 +206,7 @@ def saved_results_mode(args):
     if args.rebuild_clustering_work:
         from rebuild_clustering_work import rebuild
         manifest['work_rebuild']=rebuild(args.input,args.output/'clustering',args.threads,args.tmpdir)
-    manifest['evidence_reports']=evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules)
+    manifest['evidence_reports']=evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules,args.family_decisions,args.structures)
     dump(args.output/'report_refresh_manifest.json',manifest)
     LOG.info('Saved-result update complete; original analysis manifests and family products preserved')
 
@@ -262,7 +262,7 @@ def run(args):
         manifest['csv_export'] = export_csvs(clustering/'membership.tsv', annotated/'annotations.tsv',
                                             domains, args.output/'cluster_csvs', args.resume or args.force)
         reports(args, tools, manifest)
-        manifest['evidence_reports'] = evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules)
+        manifest['evidence_reports'] = evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules,args.family_decisions,args.structures)
         add_index_links(args.output)
         manifest['output_sha256'] = {str(p.relative_to(args.output)): sha256(p) for p in
                                     [args.output/'cluster_summary.tsv', args.output/'index.html',
@@ -317,6 +317,8 @@ def main(argv=None):
     mode.add_argument('--refresh-reports',action='store_true',help='Existing run: refresh evidence reports only; no search, alignment, HMM, tree or API calls')
     p.add_argument('--cluster-predictions',type=Path,help='Optional saved model-prediction CSV; auto-detect a single standard prediction filename')
     p.add_argument('--sequence-max-edges',type=int,default=50000,help='Sequence-report edge limit, 0 for all; all sequence dots are retained')
+    p.add_argument('--structures',type=Path,help='Optional experimental structure lookup CSV to add evidence links')
+    p.add_argument('--family-decisions',type=Path,help='Reviewer retain/exclude/review CSV with cluster,decision,reason')
     p.add_argument('--report-rules',type=Path,help='Optional configurable evidence/function JSON rules')
     g = p.add_mutually_exclusive_group()
     g.add_argument('--resume', action='store_true', help='Reuse matching searches and family sequence products after checksum checks')
