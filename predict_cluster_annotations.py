@@ -20,7 +20,7 @@ import sqlite3
 
 from summarize_clusters_llm import APIError, API_URL, DEFAULT_MODEL, call_api, packed, save, sha256
 from cluster_annotation_votes import GENE_COLUMNS, reasoning_context, summarize
-from cluster_evidence_report import write_report, rules_from
+from cluster_evidence_report import write_report, rules_from, resolve_clustering
 
 # Optional local-only alternative to the OPENAI_API_KEY environment variable.
 API_KEY = ""
@@ -171,18 +171,21 @@ def input_files(folder):
 
 def run(args):
     args.input, args.output = args.input.resolve(), args.output.resolve()
-    if not args.input.is_dir() or args.output.suffix.lower() != '.csv' or args.input in args.output.parents:
-        raise ValueError('Use an existing input CSV folder and an output .csv file outside that folder')
+    if not args.input.is_dir():
+        raise ValueError(f'Input cluster CSV folder not found: {args.input}. Check EET_RUN in this terminal.')
+    if args.output.suffix.lower() != '.csv' or args.input in args.output.parents:
+        raise ValueError('Use an output .csv file outside the input CSV folder')
     if (args.max_clusters < 0 or args.max_evidence_chars < 1000 or args.max_output_tokens < 128
             or args.retries < 0 or not math.isfinite(args.timeout) or args.timeout <= 0):
         raise ValueError('Invalid limits: clusters/retries>=0, evidence chars>=1000, output tokens>=128, timeout>0')
     if not math.isfinite(args.report_min_identity) or not 0 <= args.report_min_identity <= 100:
         raise ValueError('--report-min-identity must be between 0 and 100')
     rules_from(args.report_rules)  # Reject malformed rules before any paid request.
-    if args.clustering is None and (args.input.parent/'clustering/work/proteins.sqlite').is_file():
-        args.clustering = args.input.parent/'clustering'
-    if args.clustering is not None and not (args.clustering/'work/proteins.sqlite').is_file():
-        raise ValueError('Missing --clustering work/proteins.sqlite; supply the completed MCL output folder')
+    if args.sequence_max_edges < 0:
+        raise ValueError('--sequence-max-edges must be >= 0 (0 means all retained edges)')
+    args.clustering = resolve_clustering(args.clustering, args.input.parent)
+    if args.clustering:
+        LOG.info('Using saved protein graph: %s', args.clustering/'work/proteins.sqlite')
     files = input_files(args.input)
     total = len(files)
     if args.max_clusters:
@@ -200,8 +203,9 @@ def run(args):
             raise ValueError(f'{path}: changed while reading; use stable input CSVs')
         prepared.append((path, source_hash, data, None if args.local_only or args.report_only else request_body(data, args)))
     if args.report_only:
-        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity)
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges)
         LOG.info('Wrote %s from saved CSVs; no API requests or searches', report)
+        LOG.info('Sequence report: %s', report.with_name(report.stem+'_sequences.html'))
         return 0
     work = args.output.with_name(args.output.stem+'_work')
     manifest_path = work/'manifest.json'
@@ -276,10 +280,12 @@ def run(args):
         manifest.update(status='dry_run' if args.dry_run else ('completed_with_errors' if errors else 'complete'),
                         errors=errors, completed_utc=datetime.now(timezone.utc).isoformat(), output_sha256=sha256(args.output))
         save(manifest_path, manifest)
-        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity)
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges)
         manifest['html_report'] = str(report)
+        manifest['sequence_html_report'] = str(report.with_name(report.stem+'_sequences.html'))
         save(manifest_path, manifest)
         LOG.info('Wrote %s and %s', args.output, report)
+        LOG.info('Sequence report: %s', report.with_name(report.stem+'_sequences.html'))
         return 2 if errors else 0
     except (Exception, KeyboardInterrupt) as exc:
         manifest.update(status='interrupted' if isinstance(exc, KeyboardInterrupt) else 'failed',
@@ -296,7 +302,8 @@ def main(argv=None):
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--dry-run', action='store_true', help='Save complete requests locally without any API calls or key')
     mode.add_argument('--report-only', action='store_true', help='Regenerate HTML/evidence tables from existing --output CSV; no API calls, key or search required')
-    p.add_argument('--clustering', type=Path, help='Completed MCL folder containing work/proteins.sqlite; auto-detected beside cluster_csvs')
+    p.add_argument('--clustering', type=Path, help='Completed MCL folder or pipeline root containing clustering/work/proteins.sqlite; auto-detected beside cluster_csvs')
+    p.add_argument('--sequence-max-edges', type=int, default=50000, help='Sequence HTML strongest-edge limit; all sequence dots are kept. 0 includes all retained edges')
     p.add_argument('--report-rules', type=Path, help='Custom JSON function/surface registry rules; default cluster_report_rules.json')
     p.add_argument('--report-min-identity', type=float, default=35, help='Minimum individual retained protein-pair identity for report aggregation')
     mode.add_argument('--local-only', action='store_true', help='Compute the same votes and curated heme/surface flags without API calls or evidence-size cap')

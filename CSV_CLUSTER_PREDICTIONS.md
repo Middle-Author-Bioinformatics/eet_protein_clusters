@@ -228,3 +228,11 @@ that API inference can differ from the local vote, inferred genes survive when
 no explicit gene column exists, empty notes are accepted, no selected answers
 enter API payloads, model notes survive unchanged, cached accepted responses
 remain intact, and local-only counting remains isolated from API mode.
+
+The report also includes `OUTPUT_STEM_sequences.html`: one dot per sequence,
+colored by MCL cluster, linked from the family overview. It preserves all
+sequence nodes, supplies protein-specific evidence and a cluster selector, and
+bounds only the displayed edges (50,000 strongest by default;
+`--sequence-max-edges 0` includes all). See the sequence-view section of
+[CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md), including the corrected
+report-only command for an existing `cluster_predictions.csv`.

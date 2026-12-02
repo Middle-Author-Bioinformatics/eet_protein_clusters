@@ -244,3 +244,77 @@ background sources are listed inside the rules/report, including NCBI CDD's
 DnaJ, DEXDc and NrfA descriptions, MtrCAB primary research, and InterPro entries.
 These support family interpretations, not measured sensitivity/specificity of
 the screening policy.
+
+## Sequence view: one dot per protein, colored by MCL cluster
+
+Report generation now writes a second, linked view:
+`OUTPUT_STEM_sequences.html`. All sequences from the selected prediction
+clusters are embedded, including every singleton and every sequence without
+an exported edge. There is no node sampling or collapse to family dots.
+
+The default color is **MCL cluster**; color can also be switched to functional
+group or predicted cluster product. A cluster dropdown focuses the view without
+changing memberships. Sequence hover/click details show the protein's own NR
+product, NR hit organism, domain list and canonical motif count. Cluster-level
+model predictions, notes and screening disposition are labeled separately;
+positive family-level features are never copied onto an individual protein.
+
+Sequence edges are the exact retained DIAMOND protein-pair alignments, including
+both within-family and between-family pairs, not the family-average edges.
+Their width increases with amino-acid identity. The browser identity filter
+applies to individual pairs. Positions remain schematic. For more than 10,000
+visible sequences, iterative force relaxation is disabled for responsiveness;
+connected-component placement, zoom, pan, dragging, search and cluster selection
+remain available. The table displays 200 rows per page, with every filtered row
+included in CSV downloads.
+
+The default is to embed the **strongest 50,000 edges**, with the complete eligible
+edge count and any truncation explicitly shown. This edge limit does not remove
+sequence dots, but can split displayed components or leave some sequences
+without displayed links. To embed all retained edges, add:
+
+```bash
+--sequence-max-edges 0
+```
+
+Larger edge sets/files may take longer to generate and display. Neither option
+reruns a search. The additional sibling CSVs are `OUTPUT_STEM_sequence_evidence.csv`
+(all proteins) and `OUTPUT_STEM_sequence_similarity.csv` (the exported edges,
+subject to the stated limit). The report manifest records node counts, complete
+and exported edge counts, selection policy and hashes for both views.
+
+### Correct command for an existing `cluster_predictions.csv`
+
+If your saved summary is named `cluster_predictions.csv`, use that actual name,
+rather than the example `cluster_predictions_llm.csv`. Set the run directory
+again in the current terminal:
+
+```bash
+EET_RUN="$HOME/Marquette/eet/GramPosMHCsDedup/DedupeGenes-families"
+
+python ~/bin/eet_protein_clusters/predict_cluster_annotations.py \
+  --input "$EET_RUN/cluster_csvs" \
+  --output "$EET_RUN/cluster_predictions.csv" \
+  --report-only
+```
+
+The saved similarity graph is auto-detected at
+`$EET_RUN/clustering/work/proteins.sqlite`. If absent, the two reports still
+provide evidence tables/inventory dots, and clearly label similarity as
+unavailable. No edges are invented from annotations or membership.
+
+An explicit `--clustering` now accepts the pipeline root, clustering folder,
+work folder or exact database file. Incorrect explicit paths still fail with
+the full resolved path; a different run is never silently substituted.
+If the missing-graph error persists after correcting `EET_RUN`, check:
+
+```bash
+printf 'Run directory: %s\n' "$EET_RUN"
+ls -lh "$EET_RUN/clustering/work/proteins.sqlite"
+```
+
+An existing `clustering/` directory alone does not establish that its `work/`
+database is present/readable. Do not rerun the full pipeline just to diagnose
+this: the check above distinguishes the expected file from its parent directory.
+Report-only requires no API key and does not modify the saved inference CSV or
+API caches. The inference prompt and model schema remain unchanged.

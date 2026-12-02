@@ -16,7 +16,7 @@ import sqlite3
 
 from cluster_annotation_votes import SURFACE_MODELS, clean, frequencies, MISSING
 
-REPORT_VERSION = 1
+REPORT_VERSION = 2
 NODE_FIELDS = ['cluster', 'n_proteins', 'predicted_gene', 'predicted_product', 'annotation_group',
                'candidate_status', 'status_reason', 'surface_domain', 'surface_proteins',
                'heme_protein', 'heme_proteins', 'heme_motifs_median', 'heme_motifs_min',
@@ -32,6 +32,32 @@ def digest(path):
         for block in iter(lambda: stream.read(1024*1024), b''):
             h.update(block)
     return h.hexdigest()
+
+
+def resolve_clustering(folder, input_parent):
+    """Accept a clustering folder, pipeline root, work folder or exact database.
+
+    Never fall back to another dataset when an explicit path is wrong.
+    """
+    explicit = folder is not None
+    base = Path(folder).expanduser().resolve() if explicit else Path(input_parent).resolve()/'clustering'
+    candidates = [base/'work/proteins.sqlite', base/'clustering/work/proteins.sqlite']
+    if base.name == 'work':
+        candidates.append(base/'proteins.sqlite')
+    if base.name == 'proteins.sqlite':
+        candidates.insert(0, base)
+    for path in candidates:
+        try:
+            if path.is_file():
+                return path.parent.parent
+        except PermissionError as exc:
+            raise ValueError(f'Cannot access saved protein graph: {path}; check directory/file read permissions') from exc
+    if explicit:
+        raise ValueError(f'Missing saved protein graph: {candidates[0]}. '
+                         f'--clustering resolved to {base}. Check EET_RUN (it may be unset/stale), '
+                         'and supply the clustering folder or pipeline root containing work/proteins.sqlite. '
+                         'No searches or API requests were made.')
+    return None
 
 
 def rules_from(path=None):
@@ -179,6 +205,23 @@ def read_predictions(path):
         return result
 
 
+def select_graph(db, prepared):
+    """Validate exact protein-to-family mappings before either graph is exported."""
+    fields = {r[1] for r in db.execute('PRAGMA table_info(edges)')}
+    if not {'a', 'b', 'identity_percent', 'coverage_a', 'coverage_b'} <= fields:
+        raise ValueError('Saved graph lacks protein identities/coverage; refresh network_reports.py --clustering using validated saved alignments')
+    db.execute('CREATE TEMP TABLE expected(protein_id TEXT PRIMARY KEY, cluster TEXT)')
+    db.executemany('INSERT INTO expected VALUES(?,?)',
+                   ((r['protein_id'], d['cluster']) for _, _, d, _ in prepared for r in d['proteins']))
+    missing = db.execute('SELECT e.protein_id FROM expected e LEFT JOIN proteins p ON p.original=e.protein_id LEFT JOIN membership m ON m.n=p.n WHERE p.n IS NULL OR m.cluster IS NULL OR m.cluster!=e.cluster LIMIT 1').fetchone()
+    extra = db.execute('SELECT p.original FROM proteins p JOIN membership m ON m.n=p.n WHERE m.cluster IN (SELECT cluster FROM expected) AND p.original NOT IN (SELECT protein_id FROM expected) LIMIT 1').fetchone()
+    if missing or extra:
+        raise ValueError(f'Protein/cluster mapping differs between CSVs and saved MCL graph: {(missing or extra)[0]}')
+    db.execute('CREATE TEMP TABLE selected AS SELECT p.n,e.cluster FROM proteins p JOIN expected e ON p.original=e.protein_id')
+    db.execute('CREATE UNIQUE INDEX temp.selected_n ON selected(n)')
+
+
+
 def similarity_edges(folder, prepared, nodes, min_identity):
     """Read the complete MCL input graph, not a sampled HTML preview.
 
@@ -205,18 +248,7 @@ def similarity_edges(folder, prepared, nodes, min_identity):
             raise ValueError('Clustering membership.tsv changed since its manifest; refusing stale similarity mapping')
     stamp_before = (path.stat().st_size, path.stat().st_mtime_ns)
     with sqlite3.connect(path.as_uri()+'?mode=ro', uri=True) as db:
-        fields = {r[1] for r in db.execute('PRAGMA table_info(edges)')}
-        if not {'a', 'b', 'identity_percent', 'coverage_a', 'coverage_b'} <= fields:
-            raise ValueError('Saved graph lacks protein identities/coverage; refresh network_reports.py --clustering using validated saved alignments')
-        db.execute('CREATE TEMP TABLE expected(protein_id TEXT PRIMARY KEY, cluster TEXT)')
-        db.executemany('INSERT INTO expected VALUES(?,?)',
-                       ((r['protein_id'], d['cluster']) for _, _, d, _ in prepared for r in d['proteins']))
-        missing = db.execute('SELECT e.protein_id FROM expected e LEFT JOIN proteins p ON p.original=e.protein_id LEFT JOIN membership m ON m.n=p.n WHERE p.n IS NULL OR m.cluster IS NULL OR m.cluster!=e.cluster LIMIT 1').fetchone()
-        extra = db.execute('SELECT p.original FROM proteins p JOIN membership m ON m.n=p.n WHERE m.cluster IN (SELECT cluster FROM expected) AND p.original NOT IN (SELECT protein_id FROM expected) LIMIT 1').fetchone()
-        if missing or extra:
-            raise ValueError(f'Protein/cluster mapping differs between CSVs and saved MCL graph: {(missing or extra)[0]}')
-        db.execute('CREATE TEMP TABLE selected AS SELECT p.n,e.cluster FROM proteins p JOIN expected e ON p.original=e.protein_id')
-        db.execute('CREATE UNIQUE INDEX temp.selected_n ON selected(n)')
+        select_graph(db, prepared)
         db.execute('''CREATE TEMP VIEW cross_edges AS
             SELECT CASE WHEN x.cluster<y.cluster THEN x.cluster ELSE y.cluster END source,
                    CASE WHEN x.cluster<y.cluster THEN y.cluster ELSE x.cluster END target,
@@ -246,6 +278,51 @@ def similarity_edges(folder, prepared, nodes, min_identity):
     return edges, provenance
 
 
+SEQUENCE_FIELDS = ['protein_id', 'cluster', 'top_nr_product', 'top_nr_taxon',
+                   'heme_motif_count', 'surface_domain', 'domains', 'predicted_gene', 'predicted_product']
+SEQUENCE_EDGE_FIELDS = ['source', 'target', 'identity_percent', 'coverage_a', 'coverage_b']
+
+
+def sequence_nodes(prepared, rules):
+    result = []
+    for _, _, data, _ in prepared:
+        for row in data['proteins']:
+            domains = sorted({clean(d) for d in row['domains'].split('|') if clean(d)})
+            classes = matched_surface(domains, rules)
+            result.append(dict(protein_id=row['protein_id'], cluster=data['cluster'],
+                               top_nr_product=row['top_nr_product'], top_nr_taxon=row['top_nr_taxon'],
+                               domains=domains, surface_domain='Yes' if 'binding' in classes else 'No',
+                               heme_motif_count=row.get('heme_motif_count'),
+                               g5_context='context' in classes, sortase_machinery='machinery' in classes))
+    return result
+
+
+def sequence_edges(folder, prepared, min_identity, maximum):
+    if folder is None:
+        return [], dict(available=False, total_edges=0, embedded_edges=0, truncated=False,
+                        reason='Saved protein graph unavailable; sequence dots are an inventory, not a similarity layout.')
+    path = Path(folder)/'work/proteins.sqlite'
+    with sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True) as db:
+        select_graph(db, prepared)
+        query = """ FROM main.edges e JOIN selected x ON x.n=e.a JOIN selected y ON y.n=e.b
+                    JOIN proteins a ON a.n=e.a JOIN proteins b ON b.n=e.b
+                    WHERE e.identity_percent>=? AND e.a!=e.b"""
+        total = db.execute('SELECT COUNT(*)'+query, (min_identity,)).fetchone()[0]
+        # No node sampling: only edge display is bounded. Use both endpoints'
+        # actual identity and coverage; do not confuse these with family means.
+        rows = db.execute('SELECT a.original,b.original,e.identity_percent,e.coverage_a,e.coverage_b'+query+
+                          ' ORDER BY e.identity_percent DESC,e.a,e.b LIMIT ?', (min_identity, maximum or -1))
+        edges = []
+        for a,b,identity,ca,cb in rows:
+            if not all(math.isfinite(v) for v in [identity,ca,cb]) or not 0<=identity<=100 or not 0<=ca<=1 or not 0<=cb<=1:
+                raise ValueError('Invalid numeric sequence graph edge')
+            edges.append(dict(source=a,target=b,identity_percent=identity,coverage_a=ca,coverage_b=cb))
+    return edges, dict(available=True,total_edges=total,embedded_edges=len(edges),truncated=len(edges)<total,
+                       max_edges=maximum,selection='Strongest retained protein-pair identities, then internal endpoint IDs; all sequence nodes retained',
+                       min_identity=min_identity,
+                       metric='Pairwise amino-acid identity of the HSP retained by the original MCL graph; not ANI or genome-wide AAI')
+
+
 def csv_text(rows, fields):
     import io
     stream = io.StringIO(newline='')
@@ -254,8 +331,12 @@ def csv_text(rows, fields):
     return stream.getvalue()
 
 
-def write_report(output, prepared, clustering=None, rules_path=None, min_identity=35):
+def write_report(output, prepared, clustering=None, rules_path=None, min_identity=35, sequence_max_edges=50000):
     output = Path(output).resolve()
+    if not output.is_file():
+        examples = sorted(p.name for p in output.parent.glob('*predictions*.csv'))[:5]
+        raise ValueError(f'Existing prediction CSV not found: {output}. '
+                         f'--report-only needs its actual filename; nearby prediction CSVs: {examples or "none"}')
     predictions = read_predictions(output)
     rules, rule_source = rules_from(rules_path)
     nodes = [metrics(data, predictions[data['cluster']], rules) for _, _, data, _ in prepared if data['cluster'] in predictions]
@@ -264,12 +345,19 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     # Only include clusters actually written, including a partial API run.
     selected = [item for item in prepared if item[2]['cluster'] in predictions]
     edges, similarity = similarity_edges(clustering, selected, nodes, min_identity)
+    proteins = sequence_nodes(selected, rules)
+    protein_edges, protein_similarity = sequence_edges(clustering, selected, min_identity, sequence_max_edges)
+    if clustering is not None and digest(Path(clustering)/'work/proteins.sqlite') != similarity['database_sha256']:
+        raise ValueError('Protein graph changed between family and sequence exports; retry with a stable graph')
     node_csv, edge_csv = csv_text(nodes, NODE_FIELDS), csv_text(edges, EDGE_FIELDS)
     html_path = output.with_suffix('.html')
     node_path = output.with_name(output.stem+'_evidence.csv')
     edge_path = output.with_name(output.stem+'_similarity.csv')
+    sequence_path = output.with_name(output.stem+'_sequences.html')
+    sequence_csv_path = output.with_name(output.stem+'_sequence_evidence.csv')
+    sequence_edges_path = output.with_name(output.stem+'_sequence_similarity.csv')
     manifest_path = output.with_name(output.stem+'_report_manifest.json')
-    payload = dict(version=REPORT_VERSION, nodes=nodes, edges=edges, similarity=similarity,
+    payload = dict(version=REPORT_VERSION, view='families', sequence_report=sequence_path.name, nodes=nodes, edges=edges, similarity=similarity,
                    rules=rules, node_csv=node_csv, edge_csv=edge_csv,
                    summary='Protein-family evidence overview',
                    limitations=['Heme-protein is a canonical CXXCH motif screen. Counts estimate motif sites, not measured hemes.',
@@ -278,15 +366,26 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
                                 'Functional colors and deprioritization are reproducible triage rules, not experimentally validated EET classifications. No source proteins are removed.'])
     template_path = Path(__file__).with_name('cluster_evidence_viewer.html')
     script_path = Path(__file__).with_name('cluster_evidence_viewer.js')
-    encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False).replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
-    html = template_path.read_text().replace('@@DATA@@', encoded).replace('@@SCRIPT@@', script_path.read_text())
-    node_path.write_text(node_csv); edge_path.write_text(edge_csv); html_path.write_text(html)
+    def render(path, content):
+        encoded = json.dumps(content, ensure_ascii=False, allow_nan=False).replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
+        path.write_text(template_path.read_text().replace('@@DATA@@', encoded).replace('@@SCRIPT@@', script_path.read_text()))
+    render(html_path, payload)
+    node_path.write_text(node_csv); edge_path.write_text(edge_csv)
+    protein_csv = csv_text([dict(row,domains=' | '.join(row['domains']),
+                                predicted_gene=predictions[row['cluster']]['predicted_gene'],
+                                predicted_product=predictions[row['cluster']]['predicted_product']) for row in proteins], SEQUENCE_FIELDS)
+    protein_edge_csv = csv_text(protein_edges, SEQUENCE_EDGE_FIELDS)
+    sequence_payload = dict(version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
+                            family_report=html_path.name,similarity=protein_similarity,rules=rules,
+                            limitations=payload['limitations'],node_csv=','.join(SEQUENCE_FIELDS)+'\n',edge_csv=','.join(SEQUENCE_EDGE_FIELDS)+'\n')
+    render(sequence_path, sequence_payload)
+    sequence_csv_path.write_text(protein_csv); sequence_edges_path.write_text(protein_edge_csv)
     manifest = dict(tool='cluster_evidence_report', schema=REPORT_VERSION,
                     created_utc=datetime.now(timezone.utc).isoformat(), rules=rule_source,
                     rules_used=rules, similarity=similarity,
                     input_sha256={str(p):h for p,h,_,_ in selected}, predictions_sha256=digest(output),
                     script_sha256=digest(Path(__file__)), viewer_sha256=digest(script_path), template_sha256=digest(template_path),
-                    clusters=len(nodes), edges=len(edges), api_requests=0,
-                    output_sha256={str(p):digest(p) for p in [html_path, node_path, edge_path]})
+                    clusters=len(nodes), edges=len(edges), sequences=len(proteins), sequence_similarity=protein_similarity, api_requests=0,
+                    output_sha256={str(p):digest(p) for p in [html_path, node_path, edge_path, sequence_path, sequence_csv_path, sequence_edges_path]})
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True)+'\n')
     return html_path
