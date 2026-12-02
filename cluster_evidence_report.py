@@ -335,13 +335,17 @@ def csv_text(rows, fields):
     return stream.getvalue()
 
 
-def write_report(output, prepared, clustering=None, rules_path=None, min_identity=35, sequence_max_edges=50000):
+def write_report(output, prepared, clustering=None, rules_path=None, min_identity=35, sequence_max_edges=50000, *, predictions=None, prediction_source=None):
     output = Path(output).resolve()
-    if not output.is_file():
+    supplied=predictions is not None
+    if not supplied and not output.is_file():
         examples = sorted(p.name for p in output.parent.glob('*predictions*.csv'))[:5]
         raise ValueError(f'Existing prediction CSV not found: {output}. '
                          f'--report-only needs its actual filename; nearby prediction CSVs: {examples or "none"}')
-    predictions = read_predictions(output)
+    if not supplied:
+        predictions = read_predictions(output)
+        prediction_source = output
+    annotation_method='saved_cluster_predictions' if prediction_source else 'not_inferred'
     rules, rule_source = rules_from(rules_path)
     nodes = [metrics(data, predictions[data['cluster']], rules) for _, _, data, _ in prepared if data['cluster'] in predictions]
     if not nodes:
@@ -361,7 +365,7 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     sequence_csv_path = output.with_name(output.stem+'_sequence_evidence.csv')
     sequence_edges_path = output.with_name(output.stem+'_sequence_similarity.csv')
     manifest_path = output.with_name(output.stem+'_report_manifest.json')
-    payload = dict(version=REPORT_VERSION, view='families', sequence_report=sequence_path.name, nodes=nodes, edges=edges, similarity=similarity,
+    payload = dict(annotation_method=annotation_method,version=REPORT_VERSION, view='families', sequence_report=sequence_path.name, nodes=nodes, edges=edges, similarity=similarity,
                    rules=rules, node_csv=node_csv, edge_csv=edge_csv,
                    summary='Protein-family evidence overview',
                    limitations=['Heme-protein is a canonical CXXCH motif screen. Counts estimate motif sites, not measured hemes.',
@@ -379,7 +383,7 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
                                 predicted_gene=predictions[row['cluster']]['predicted_gene'],
                                 predicted_product=predictions[row['cluster']]['predicted_product']) for row in proteins], SEQUENCE_FIELDS)
     protein_edge_csv = csv_text(protein_edges, SEQUENCE_EDGE_FIELDS)
-    sequence_payload = dict(version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
+    sequence_payload = dict(annotation_method=annotation_method,version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
                             family_report=html_path.name,similarity=protein_similarity,rules=rules,
                             limitations=payload['limitations'],node_csv=','.join(SEQUENCE_FIELDS)+'\n',edge_csv=','.join(SEQUENCE_EDGE_FIELDS)+'\n')
     render(sequence_path, sequence_payload)
@@ -387,7 +391,9 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     manifest = dict(tool='cluster_evidence_report', schema=REPORT_VERSION,
                     created_utc=datetime.now(timezone.utc).isoformat(), rules=rule_source,
                     rules_used=rules, similarity=similarity,
-                    input_sha256={str(p):h for p,h,_,_ in selected}, predictions_sha256=digest(output),
+                    input_sha256={str(p):h for p,h,_,_ in selected}, annotation_method=annotation_method,
+                    prediction_source=str(prediction_source) if prediction_source else None,
+                    predictions_sha256=digest(Path(prediction_source)) if prediction_source else None,
                     script_sha256=digest(Path(__file__)), graph_reader_sha256=digest(Path(__file__).with_name('saved_similarity_graph.py')), viewer_sha256=digest(script_path), template_sha256=digest(template_path),
                     clusters=len(nodes), edges=len(edges), sequences=len(proteins), sequence_similarity=protein_similarity, api_requests=0,
                     output_sha256={str(p):digest(p) for p in [html_path, node_path, edge_path, sequence_path, sequence_csv_path, sequence_edges_path]})

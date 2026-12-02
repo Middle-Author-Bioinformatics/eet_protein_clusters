@@ -8,6 +8,7 @@ from contextlib import contextmanager
 import csv
 import hashlib
 import math
+import json
 from pathlib import Path
 import sqlite3
 
@@ -48,7 +49,14 @@ def open_graph(folder):
     folder=Path(folder).resolve();path=folder/'work/proteins.sqlite'
     if path.is_file():
         with sqlite3.connect(path.as_uri()+'?mode=ro',uri=True) as db:
-            yield db,dict(source_scope='complete_saved_graph',complete_similarity_available=True)
+            info=dict(source_scope='complete_saved_graph',complete_similarity_available=True)
+            recovered=folder/'work/rebuild_manifest.json'
+            if recovered.is_file():
+                history=json.loads(recovered.read_text())
+                info.update(work_rebuild_manifest_sha256=sha256(recovered),
+                            recovered_graph_software=history.get('software',{}),
+                            original_partition_preserved=True)
+            yield db,info
         return
     if not has_preview(folder):
         raise ValueError(f'No saved similarity data at {folder}: expected work/proteins.sqlite or '+', '.join(PREVIEW_FILES))

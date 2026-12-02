@@ -191,6 +191,11 @@ def test_real_end_to_end_pfam_nr_mcl_matrices_hmms_trees_and_resume(tmp_path):
     assert list(singleton_table[0]) == ['protein_id', 'annotation']
     assert singleton_table[0]['annotation'] == 'No qualifying NR hit'
     assert (folder/'index.html').exists() and (out/'index.html').exists()
+    assert (out/'cluster_report.html').is_file() and (out/'cluster_report_sequences.html').is_file()
+    assert 'cluster_report_sequences.html' in (out/'index.html').read_text()
+    evidence=json.loads((out/'cluster_report_report_manifest.json').read_text())
+    assert evidence['annotation_method']=='not_inferred' and evidence['api_requests']==0
+    assert evidence['sequences']==5 and evidence['sequence_similarity']['complete_similarity_available']
     import csv
     with (out/'cluster_csvs'/f'{large["cluster"]}.csv').open() as stream:
         simple = list(csv.DictReader(stream))
@@ -232,6 +237,7 @@ def test_cdd_route_dispatches_existing_profiler_and_passes_its_parameters(tmp_pa
         (options.output/'families').mkdir()
     monkeypatch.setattr(pp, 'reports', reports)
     monkeypatch.setattr(pp, 'export_csvs', lambda *a: {})
+    monkeypatch.setattr(pp, 'evidence_reports', lambda *a: {})
     monkeypatch.setattr(pp, 'finish', lambda *a: None)
     fasta = tmp_path/'x.faa'; fasta.write_text('>p\nMACDE\n')
     out = tmp_path/'out'
