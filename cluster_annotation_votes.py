@@ -68,11 +68,9 @@ def surface_matches(value):
     return result
 
 
-def summarize(rows):
-    products = vote((r['top_nr_product'] for r in rows), 'Uncharacterized protein family')
-    genes = vote((assigned_gene(r) for r in rows), 'unknown')
+def registry_hints(rows):
+    """Known same-protein combinations, not an exhaustive surface-domain classifier."""
     hits = {category: [] for category in ['binding', 'context', 'machinery']}
-    available = all('heme_motif_count' in row for row in rows)
     for row in rows:
         if row.get('heme_motif_count', 0) <= 0:
             continue
@@ -81,6 +79,35 @@ def summarize(rows):
             domains = [value['reported_domain'] for value in found.values() if value['category'] == category]
             if domains:
                 hits[category].append(dict(protein_id=row['protein_id'], domains=sorted(domains)))
+    return hits
+
+
+def frequencies(values):
+    """Provide observed label counts only: no selected label or tie decision."""
+    counts = Counter(clean(value) for value in values if clean(value).casefold() not in MISSING)
+    return [dict(label=label, proteins=count) for label, count in
+            sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))]
+
+
+def reasoning_context(rows):
+    products = frequencies(row['top_nr_product'] for row in rows)
+    genes = frequencies(assigned_gene(row) for row in rows)
+    domains = Counter(domain for row in rows for domain in
+                      {clean(part) for part in row['domains'].split('|') if clean(part)})
+    return dict(product_counts=products, assigned_gene_counts=genes,
+                proteins_with_assigned_product=sum(item['proteins'] for item in products),
+                proteins_with_assigned_gene=sum(item['proteins'] for item in genes),
+                domain_protein_counts=dict(sorted(domains.items())),
+                same_protein_surface_hints=registry_hints(rows),
+                surface_hints_scope='Known registry matches only; examine all supplied domain annotations too')
+
+
+def summarize(rows):
+    """Deterministic utility used exclusively by explicit --local-only execution."""
+    products = vote((r['top_nr_product'] for r in rows), 'Uncharacterized protein family')
+    genes = vote((assigned_gene(r) for r in rows), 'unknown')
+    hits = registry_hints(rows)
+    available = all('heme_motif_count' in row for row in rows)
     notes = [f"product_vote={products['count']}/{len(rows)}",
              f"gene_vote={genes['count']}/{len(rows)}"]
     if products['ties']:
