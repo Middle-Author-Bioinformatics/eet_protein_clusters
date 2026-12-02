@@ -113,7 +113,11 @@ def test_legacy_csv_reports_missing_motifs_and_unrelated_csv_is_ignored(tmp_path
     monkeypatch.setenv('OPENAI_API_KEY', 'test-key')
     monkeypatch.setattr(llm, 'call_api', lambda *a: response())
     assert llm.main(argv(folder, output)+['--resume']) == 0
-    assert all('heme_motifs=unavailable' in r['notes'] for r in csv_rows(output))
+    assert len(csv_rows(output)) == 2
+    # Unavailability is evidence for the model, never a note appended by Python.
+    assert all(r['notes'] == 'Product labels differ; a specific gene symbol is unsupported.' for r in csv_rows(output))
+    request = json.loads(next(output.with_name('predictions_work').glob('*.request.json')).read_text())
+    assert json.loads(request['input'][1]['content'])['heme_motif_definition'].startswith('Unavailable')
 
 
 @pytest.mark.parametrize('result', [

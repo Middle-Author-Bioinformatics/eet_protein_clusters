@@ -94,17 +94,52 @@ def test_local_only_reads_optional_gene_column_and_needs_no_api(tmp_path, monkey
     assert not list(work.glob('*.request.json'))
 
 
-def test_model_editorialization_cannot_override_observed_votes_or_notes(tmp_path, monkeypatch):
+def test_api_keeps_model_inference_instead_of_replacing_it_with_a_local_vote(tmp_path, monkeypatch):
     folder, output = setup(tmp_path)
     monkeypatch.setenv('OPENAI_API_KEY', 'test-key')
-    model = dict(predicted_gene='inventedA', predicted_product='Broad family synthesized by model',
-                 notes='This supports a broad multiheme cytochrome c family assignment, but not a more specific cytochrome subtype or function.')
+    model = dict(predicted_gene='fdx', predicted_product='Putative ferredoxin',
+                 notes='gene inferred from dominant product')
     monkeypatch.setattr(llm, 'call_api', lambda *a: response(model))
     assert llm.main(argv(folder, output)) == 0
     first = csv_rows(output)[0]
-    assert first['predicted_gene'] == 'unknown'
-    assert first['predicted_product'] == 'ferredoxin [2Fe-2S]'
-    assert first['notes'] == 'product_vote=1/2; gene_vote=0/2; product_tie=2'
-    assert 'supports' not in output.read_text() and 'specific cytochrome' not in output.read_text()
+    assert {field: first[field] for field in model} == model
+    work = output.with_name('predictions_work')
+    manifest = json.loads((work/'manifest.json').read_text())
+    assert manifest['annotation_method'] == 'model_reasoning'
     assert llm.main(argv(folder, output)+['--resume']) == 0
     assert csv_rows(output)[0] == first
+
+
+def test_api_prompt_gets_counts_and_rows_without_preselected_answers(tmp_path):
+    from argparse import Namespace
+    folder, output = setup(tmp_path)
+    data = llm.evidence(folder/'cluster_000001.csv', 200000)
+    assert 'label_summary' not in data
+    observed = data['observed_evidence']
+    assert observed['product_counts'] == [dict(label='ferredoxin [2Fe-2S]', proteins=1),
+        dict(label='protein disulfide, oxidoreductase', proteins=1)]
+    assert observed['assigned_gene_counts'] == []
+    assert 'annotation' not in observed and 'label' not in observed
+    # Even a caller handing local-only evidence to request_body cannot leak preset answers.
+    local = llm.evidence(folder/'cluster_000001.csv', None, local_only=True)
+    body = llm.request_body(local, Namespace(model='test-model', max_output_tokens=4096, reasoning_effort=None))
+    sent = json.loads(body['input'][1]['content'])
+    assert 'label_summary' not in sent and 'predicted_product' not in body['input'][1]['content']
+    assert 'same_protein_surface_hints' in sent['observed_evidence']
+    assert 'Resolve ties and genuine conflicts by reasoning' in body['input'][0]['content']
+    assert 'must exactly copy' not in body['input'][0]['content']
+
+
+def test_empty_factual_notes_are_allowed():
+    model = dict(predicted_gene='unknown', predicted_product='Cytochrome c family protein', notes='')
+    assert llm.decode_response(response(model)) == model
+
+
+def test_frequency_evidence_has_no_winner_or_alphabetical_decision():
+    from cluster_annotation_votes import reasoning_context
+    observed = reasoning_context([row('a', 'Synonymous product B', 'bbbB'),
+                                  row('b', 'Synonymous product A', 'aaaA')])
+    assert set(observed) == {'product_counts', 'assigned_gene_counts', 'proteins_with_assigned_product',
+                            'proteins_with_assigned_gene', 'domain_protein_counts',
+                            'same_protein_surface_hints', 'surface_hints_scope'}
+    assert len(observed['product_counts']) == 2 and len(observed['assigned_gene_counts']) == 2

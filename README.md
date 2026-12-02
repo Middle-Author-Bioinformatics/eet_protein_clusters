@@ -11,15 +11,18 @@ files automatically in `cluster_csvs/`.
 **Draft gene/product labels from those CSVs:**
 [CSV_CLUSTER_PREDICTIONS.md](CSV_CLUSTER_PREDICTIONS.md) documents
 `predict_cluster_annotations.py`. This optional OpenAI Responses API helper
-writes `cluster,predicted_gene,predicted_product,notes` using the most common
-observed product and supplied gene names. Notes are count/tie/same-protein
-heme/surface flags, without model-written commentary. `--local-only` produces
-this summary without API calls; API mode uses a fixed prompt, structured output
-and enforced votes, and supports dry runs and cached resuming.
+writes `cluster,predicted_gene,predicted_product,notes` using model reasoning
+over the CSV rows and observed label frequencies. The prompt prioritizes common
+assigned names, resolves synonyms/ties using evidence, requests short factual
+notes, and examines same-protein heme/surface combinations. Accepted model
+values are not overwritten by local votes or preset notes. API mode supports
+dry runs and cached resuming; `--force` requests fresh inference.
 Only CSV evidence is sent; no sequences or searches. It reuses the existing
 API transport, needs no SDK, and never runs automatically within the pipeline.
-Existing exports have no explicit gene symbols: absent supplied gene columns,
-the gene result remains `unknown` rather than being inferred from a product.
+Existing exports have no explicit gene symbols: the model can infer a conventional
+gene from the dominant product/domain evidence, or return `unknown` when ambiguous.
+`--local-only` remains a separate deterministic counting utility and does not
+generate an LLM interpretation.
 
 **End-to-end protein-family workflow:** [PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md)
 documents `protein_pipeline.py`: one protein FASTA -> MCL (inflation 2) -> NR
