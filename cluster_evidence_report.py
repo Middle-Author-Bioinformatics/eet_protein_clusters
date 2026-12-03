@@ -339,7 +339,7 @@ def csv_text(rows, fields):
     return stream.getvalue()
 
 
-def write_report(output, prepared, clustering=None, rules_path=None, min_identity=35, sequence_max_edges=50000, *, predictions=None, prediction_source=None, family_decisions=None, structures=None):
+def write_report(output, prepared, clustering=None, rules_path=None, min_identity=0, sequence_max_edges=0, *, predictions=None, prediction_source=None, family_decisions=None, structures=None):
     output = Path(output).resolve()
     supplied=predictions is not None
     if not supplied and not output.is_file():
@@ -380,7 +380,7 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     if family_decisions is not None and Path(family_decisions).resolve() in {triage_path,focus_path,template_decisions}:
         raise ValueError('Use a separate reviewer-decision CSV, not a generated triage/template output')
     manifest_path = output.with_name(output.stem+'_report_manifest.json')
-    payload = dict(default_view='focus',triage_counts=dict(Counter(n['screening_decision'] for n in nodes)),annotation_method=annotation_method,version=REPORT_VERSION, view='families', sequence_report=sequence_path.name, nodes=nodes, edges=edges, similarity=similarity,
+    payload = dict(default_view='all',triage_counts=dict(Counter(n['screening_decision'] for n in nodes)),annotation_method=annotation_method,version=REPORT_VERSION, view='families', sequence_report=sequence_path.name, nodes=nodes, edges=edges, similarity=similarity,
                    rules=rules, node_csv=node_csv, edge_csv=edge_csv,
                    summary='Protein-family evidence overview',
                    limitations=['Heme-protein is a canonical CXXCH motif screen. Counts estimate motif sites, not measured hemes.',
@@ -398,7 +398,7 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
                                 predicted_gene=predictions[row['cluster']]['predicted_gene'],
                                 predicted_product=predictions[row['cluster']]['predicted_product']) for row in proteins], SEQUENCE_FIELDS)
     protein_edge_csv = csv_text(protein_edges, SEQUENCE_EDGE_FIELDS)
-    sequence_payload = dict(default_view='focus',triage_counts=payload['triage_counts'],annotation_method=annotation_method,version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
+    sequence_payload = dict(default_view='all',triage_counts=payload['triage_counts'],annotation_method=annotation_method,version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
                             family_report=html_path.name,similarity=protein_similarity,rules=rules,
                             limitations=payload['limitations'],node_csv=','.join(SEQUENCE_FIELDS)+'\n',edge_csv=','.join(SEQUENCE_EDGE_FIELDS)+'\n')
     render(sequence_path, sequence_payload)

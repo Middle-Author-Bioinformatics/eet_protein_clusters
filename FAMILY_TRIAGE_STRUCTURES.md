@@ -63,24 +63,42 @@ python predict_cluster_annotations.py \
 
 Default pipeline reports are `cluster_report.html` and
 `cluster_report_sequences.html`. Standalone report filenames use the supplied
-prediction CSV stem. Both now open in the **EET candidates + unknown + mixed**
-view, rather than showing all functional families at once.
+prediction CSV stem. Both now open on **All families**, showing every saved
+line without an extra identity/support cutoff or default edge cap. The
+**Candidates & unresolved** view remains available from Candidate view.
 
 ## Simpler report controls and missing connections
 
-The Candidate view has four choices: **Candidates & unresolved**, **Other
-annotated functions**, **Excluded families**, and **All families**. The other
-functions view combines transport and alternative-redox review, while preserving
-the individual evidence labels in selection details and CSVs. It does not change
-screening rules or existing predictions.
+The default display shows all saved links, including single-pair family links.
+**Candidate highlight** has four choices:
 
-**Function groups** is a checkbox dropdown: select several groups together
-(they are combined with OR), or use Select all / Clear. Candidate view, search and
-MCL-cluster filters are applied together. Color and edge thresholds are under
-collapsed **Display options**. Dot dragging is disabled; background panning and
-zooming remain available. There is one **Download evidence CSV** button, covering
-all filtered rows rather than only the visible table page. Complete similarity
-CSVs continue to be written beside the reports.
+- All families.
+- Heme + surface domain: at least one protein carries canonical heme motifs and
+  a registered binding domain in the same sequence. In the sequence view, only
+  proteins with their own combined evidence are highlighted.
+- DNA/RNA or chaperone functions: the existing strong concordant alternative-
+  function criterion, including DNA-binding functions; not an absolute claim
+  that regulatory proteins cannot affect EET indirectly.
+- Unresolved function: unknown or mixed-evidence families.
+
+Selecting a candidate, function group, cluster, or search term **highlights**
+matching dots and their incident lines. Other dots and every loaded line remain
+plotted as context and stay clickable. Selection does not move the camera or
+recompute coordinates. Tables and the one **Download highlighted evidence CSV**
+button list matching records; they do not limit which graph nodes are drawn.
+
+**Function groups** is a checkbox dropdown, with OR selection among functions.
+It also contains a Surface-domain evidence selector: detected, not detected,
+or either. This is combined with selected functions by AND. Domain detection is
+not a localization prediction or proof of surface exposure. A family-level
+surface label can reflect one member; heme+surface candidate highlighting still
+requires the same protein. Select all / Clear applies to function checkboxes;
+Reset view also resets the surface facet.
+
+Color and identity/support highlight thresholds are under collapsed **Display
+options**. Thresholds dim lines outside the chosen range rather than removing
+them. Dot dragging is disabled; background panning and zoom remain available.
+Complete similarity CSV files continue to be written beside the reports.
 
 MCL membership is not an all-to-all identity requirement: A can match B and B
 can match C without an A–C edge. The viewer never draws an alignment just because
@@ -90,10 +108,10 @@ A prominent notice now distinguishes these cases. The selected sequence shows
 its displayed versus HTML-loaded direct-match counts and visible family size;
 loaded counts are not a claim about alignments absent from a partial/capped file.
 
-If a filter removes the selected dot, selection is cleared and the panel asks
-you to select a visible protein/cluster. The old “Selection hidden by filters”
-message meant the previously selected dot was outside the current view, not
-that the protein was deleted or lacked annotations.
+A selected protein remains accessible when highlight choices change, even if it
+is outside the new highlighted set. No “Selection hidden by filters” message is
+needed because context dots remain visible. Sequence details distinguish the
+number of direct matches plotted from those currently emphasized.
 
 Use the refresh command above to regenerate reports without searches. If the
 notice says the full graph is missing, `--rebuild-clustering-work` restores saved

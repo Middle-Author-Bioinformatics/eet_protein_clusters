@@ -514,13 +514,14 @@ structured surface-domain, canonical heme-motif and domain-prevalence fields.
 Use `--report-only` to refresh existing predictions without API requests or
 rerunning searches. Retained DIAMOND protein-pair identities organize MCL-family
 nodes; this is not genome ANI. Functional colors and reversible, configurable
-triage filters preserve the model-generated names. See
+evidence highlights preserve the model-generated names. See
 [CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for commands and rules.
 
 The companion `OUTPUT_STEM_sequences.html` provides **one dot per protein,
 colored by MCL cluster**, with a cluster selector and protein-specific annotation,
-domain and motif details. All sequence dots are retained; `--sequence-max-edges`
-controls only the edge display. Both reports can be regenerated with
+domain and motif details. All sequence dots and saved edges are retained by
+default. Both views start on All families with no additional display cutoff;
+`--sequence-max-edges` optionally caps the edge export when explicitly set. Both reports can be regenerated with
 `--report-only` and no API key. Use the actual saved prediction CSV at `--output`.
 
 The default `protein_pipeline.py` now includes the family and sequence evidence
@@ -534,8 +535,11 @@ LLM API. Exact recovery commands and cache-retention guidance are in
 
 ## Focused family screening and PDB structures
 
-The family/sequence reports now open on EET candidates, unresolved and mixed
-families. Strongly supported alternative functions and alternative redox families
+The family/sequence reports open on All families with every saved line shown.
+Candidate highlights distinguish same-protein heme + surface evidence, supported
+DNA/RNA/chaperone functions, and unresolved functions. Function groups also
+include a surface-domain detected/not-detected facet. All other nodes and lines
+remain plotted; tables and CSV downloads list highlighted records. Strongly supported alternative functions and alternative redox families
 have separate views and audited decision tables; no source proteins are deleted.
 Use `--family-decisions` for explicit reviewer retain/exclude/review decisions.
 Dot dragging is disabled and positions remain fixed across filtering; layouts
@@ -549,3 +553,15 @@ Focused longest-representative lookup is available for large collections. Use
 without automatically transferring function. See
 [FAMILY_TRIAGE_STRUCTURES.md](FAMILY_TRIAGE_STRUCTURES.md) for exact commands,
 policy definitions, curation workflow, interpretation and API behavior.
+
+
+## Independent representative search (Cytoscape workflow comparison)
+
+The final Gram-positive section of the supplied historical workflow used
+`mmseqs cluster`, extracted representatives, and performed a **separate**
+representative-versus-representative `mmseqs search`. This is different from
+plotting the filtered MCL input graph. `representative_network.py` adds that
+comparison without changing the existing family/sequence reports, annotations
+or MCL assignments. It can optionally generate separate MMseqs2 families.
+See [REPRESENTATIVE_NETWORK.md](REPRESENTATIVE_NETWORK.md) for the source audit,
+installation, commands, identity/coverage caveats and exact outputs.

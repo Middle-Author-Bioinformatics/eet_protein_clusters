@@ -264,18 +264,29 @@ both within-family and between-family pairs, not the family-average edges.
 Their width increases with amino-acid identity. The browser identity filter
 applies to individual pairs. Positions remain schematic. For more than 10,000
 visible sequences, iterative force relaxation is disabled for responsiveness;
-connected-component placement, zoom, pan, dragging, search and cluster selection
+connected-component placement, zoom, pan, search and cluster selection
 remain available. The table displays 200 rows per page, with every filtered row
 included in CSV downloads.
 
-The default is to embed the **strongest 50,000 edges**, with the complete eligible
-edge count and any truncation explicitly shown. This edge limit does not remove
-sequence dots, but can split displayed components or leave some sequences
-without displayed links. To embed all retained edges, add:
+The default now embeds **every saved edge**, opens on All families, and applies
+no extra browser identity or minimum-support cutoff. The family view includes
+single-pair links. Thus no recorded line is hidden merely by a default display
+setting. Candidate and function controls highlight matches without hiding context.
+A surface-domain detected/not-detected facet is available inside Function groups.
+The table and CSV export list highlighted matches; every loaded graph dot and
+line remains plotted, including when highlight identity/support thresholds change.
+An explicit positive `--sequence-max-edges` can cap the strongest links; `0`
+requests the uncapped default:
 
 ```bash
 --sequence-max-edges 0
 ```
+
+A complete viewer of saved links is not an exhaustive alignment of every possible
+protein pair. Original search-stage thresholds still determine which comparisons
+exist, and a partial exported-preview source cannot recover deleted alignments.
+These limitations remain prominently labeled. Refresh existing HTML to apply the
+new defaults; no NR, domain or LLM rerun is required.
 
 Larger edge sets/files may take longer to generate and display. Neither option
 reruns a search. The additional sibling CSVs are `OUTPUT_STEM_sequence_evidence.csv`

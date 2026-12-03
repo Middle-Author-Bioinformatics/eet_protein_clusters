@@ -33,7 +33,7 @@ def saved(tmp_path, monkeypatch, cap=50000):
     monkeypatch.delenv('OPENAI_API_KEY',raising=False)
     monkeypatch.setattr(llm,'call_api',lambda *a:pytest.fail('Report refresh must not call API'))
     before=output.read_bytes();db_hash=report.digest(root/'work/proteins.sqlite')
-    assert llm.main(['--input',str(folder),'--output',str(output),'--clustering',str(tmp_path),'--report-only','--sequence-max-edges',str(cap)])==0
+    assert llm.main(['--input',str(folder),'--output',str(output),'--clustering',str(tmp_path),'--report-only','--report-min-identity','35','--sequence-max-edges',str(cap)])==0
     assert output.read_bytes()==before and report.digest(root/'work/proteins.sqlite')==db_hash
     return folder,output,root
 
@@ -113,16 +113,25 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==3
         assert page.evaluate('new Set(clusterEvidence.data.nodes.filter(n=>n.cluster==="z").map(n=>n.cluster_color)).size')==1
-        page.locator('#search').fill('NR product a')
+        page.locator('#status').select_option('heme_surface')
         assert page.evaluate('clusterEvidence.getVisible().nodes.map(n=>n.protein_id)')==['a']
+        assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==3
+        page.locator('#reset').click()
+        page.locator('#group-summary').click();page.locator('#surface-group').select_option('yes')
+        assert set(page.evaluate('clusterEvidence.getHighlighted().nodes.map(n=>n.protein_id)'))=={'a','b'}
+        assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
+        page.locator('#group-summary').click()
         page.locator('#reset').click();page.locator('#status').select_option('all')
         page.locator('#cluster-filter').select_option('z')
         assert page.locator('#rows tr').count()==2
-        assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
+        assert page.evaluate('clusterEvidence.getHighlighted().edges.length')==3
+        assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
         # Stop layout movement for deterministic physical hover and drag.
         page.locator('#display-options > summary').click()
         page.locator('#identity').fill('100')
-        assert 'No connections pass' in page.locator('#network-notice').inner_text()
+        assert 'all saved lines remain plotted' in page.locator('#network-notice').inner_text()
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==3
         point=page.evaluate('clusterEvidence.point("a")');box=page.locator('canvas').bounding_box()
         page.mouse.move(box['x']+point['x'],box['y']+point['y'])
         assert page.locator('#tooltip').is_visible()
@@ -131,7 +140,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         page.locator('#rows tr[data-node="a"]').click()
         assert '3' in page.locator('#details').inner_text()
         assert 'Cluster notes' in page.locator('#details').inner_text()
-        assert '0 direct matches shown; 2 loaded' in page.locator('#details').inner_text()
+        assert '2 direct matches plotted; 0 highlighted' in page.locator('#details').inner_text()
         page.locator('#rows tr[data-node="b"]').click()
         facts=page.locator('#details').inner_text()
         assert 'LysM' in facts and 'SLH' not in facts  # own evidence, not inherited family domains
@@ -243,3 +252,13 @@ def test_same_mcl_family_is_not_exported_as_an_all_to_all_clique(tmp_path):
     assert not meta['truncated']
     # A and C are in the same family through B; never invent an A-C alignment.
     assert {r['protein_id'] for r in prepared[0][2]['proteins']}=={'a','b','c'}
+
+
+def test_default_reports_keep_every_saved_edge_without_an_extra_cutoff(tmp_path,monkeypatch):
+    folder,out,root=saved(tmp_path,monkeypatch,2)
+    assert llm.main(['--input',str(folder),'--output',str(out),'--clustering',str(root),'--report-only'])==0
+    d=payload(out.with_name(out.stem+'_sequences.html'))
+    assert d['default_view']=='all' and d['similarity']['min_identity']==0
+    assert len(d['edges'])==4 and not d['similarity']['truncated']
+    assert min(e['identity_percent'] for e in d['edges'])==20
+    assert payload(out.with_suffix('.html'))['default_view']=='all'
