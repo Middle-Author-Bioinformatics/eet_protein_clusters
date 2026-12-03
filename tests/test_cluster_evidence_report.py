@@ -216,7 +216,7 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         page.locator('#identity').fill('35')
         assert page.locator('#download-edges').count()==0
         with output.with_name(output.stem+'_similarity.csv').open(newline='') as f:exported=list(csv.DictReader(f))
-        assert len(exported)==1 and exported[0]['source']=='c1' and exported[0]['mean_identity']=='50'
+        assert len(exported)==1 and exported[0]['source']=='c1' and float(exported[0]['mean_identity'])==50
         assert not errors
         artifact=os.environ.get('NETWORK_TEST_ARTIFACTS')
         if artifact:

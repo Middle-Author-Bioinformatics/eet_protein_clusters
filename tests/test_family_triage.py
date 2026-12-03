@@ -83,6 +83,13 @@ def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
         pytest.skip('Set EET_BROWSER_EXECUTABLE')
     from playwright.sync_api import sync_playwright
     folder,out=sample(tmp_path)
+    other={'d':row('p4','cytochrome c nitrite reductase NrfA',hemes=4,domains='NrfA-like'),
+           'e':row('p5','ABC transporter ATP-binding protein',hemes=2,domains='ABC_tran [PF00005]')}
+    for cluster,protein in other.items():
+        with (folder/(cluster+'.csv')).open('w',newline='') as f:
+            w=csv.DictWriter(f,list(protein));w.writeheader();w.writerow(protein)
+    with out.open('a',newline='') as f:
+        csv.DictWriter(f,llm.FIELDS).writerows(dict(cluster=c,predicted_gene='modelGene',predicted_product='Model product',notes='') for c in other)
     assert llm.main(['--input',str(folder),'--output',str(out),'--report-only'])==0
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
@@ -96,7 +103,9 @@ def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
         assert page.locator('#status option').count()==4
         assert page.locator('#download-edges').count()==0
         before=page.evaluate('clusterEvidence.coordinates()')
-        page.locator('#status').select_option('all');assert page.locator('#rows tr').count()==3
+        page.locator('#status').select_option('all');assert page.locator('#rows tr').count()==5
+        page.locator('#status').select_option('other');assert page.locator('#rows tr').count()==2
+        assert set(page.locator('#rows tr').evaluate_all('(rows)=>rows.map(row=>row.dataset.cluster)'))=={'d','e'}
         page.locator('#status').select_option('excluded');assert page.locator('#rows tr').count()==1
         assert page.evaluate('clusterEvidence.coordinates()')==before
         page.locator('#reset').click();assert page.locator('#rows tr').count()==2
