@@ -199,14 +199,14 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         page.locator('#rows tr[data-cluster="c1"]').click()
         assert 'Heme + surface, same protein' in page.locator('#details').inner_text()
         assert '4; 4–4' in page.locator('#details').inner_text()
-        page.locator('#status').select_option('retained');assert page.locator('#rows tr').count()==2
-        page.locator('#status').select_option('deprioritized_alternative');assert page.locator('#rows tr').count()==1
+        page.locator('#status').select_option('focus');assert page.locator('#rows tr').count()==2
+        page.locator('#status').select_option('excluded');assert page.locator('#rows tr').count()==1
         assert 'c2' in page.locator('#rows').inner_text()
         with page.expect_download() as download:page.locator('#download').click()
         with open(download.value.path(),newline='') as f:rows=list(csv.DictReader(f))
         assert len(rows)==1 and rows[0]['cluster']=='c2' and rows[0]['notes']=='Useful note'
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#search').fill('SLH');assert page.locator('#rows tr').count()==1
-        page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#color').select_option('annotation')
+        page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#display-options > summary').click();page.locator('#color').select_option('annotation')
         assert len(page.locator('#legend span').all_inner_texts())==1
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==0  # one-pair noise hidden by default
         page.locator('#support').fill('1')
@@ -214,8 +214,8 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         page.locator('#identity').fill('60')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==0
         page.locator('#identity').fill('35')
-        with page.expect_download() as download:page.locator('#download-edges').click()
-        with open(download.value.path(),newline='') as f:exported=list(csv.DictReader(f))
+        assert page.locator('#download-edges').count()==0
+        with output.with_name(output.stem+'_similarity.csv').open(newline='') as f:exported=list(csv.DictReader(f))
         assert len(exported)==1 and exported[0]['source']=='c1' and exported[0]['mean_identity']=='50'
         assert not errors
         artifact=os.environ.get('NETWORK_TEST_ARTIFACTS')

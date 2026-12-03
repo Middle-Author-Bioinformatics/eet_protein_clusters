@@ -113,14 +113,16 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==3
         assert page.evaluate('new Set(clusterEvidence.data.nodes.filter(n=>n.cluster==="z").map(n=>n.cluster_color)).size')==1
-        page.locator('#status').select_option('prioritize_surface_heme')
+        page.locator('#search').fill('NR product a')
         assert page.evaluate('clusterEvidence.getVisible().nodes.map(n=>n.protein_id)')==['a']
         page.locator('#reset').click();page.locator('#status').select_option('all')
         page.locator('#cluster-filter').select_option('z')
         assert page.locator('#rows tr').count()==2
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
         # Stop layout movement for deterministic physical hover and drag.
+        page.locator('#display-options > summary').click()
         page.locator('#identity').fill('100')
+        assert 'No connections pass' in page.locator('#network-notice').inner_text()
         point=page.evaluate('clusterEvidence.point("a")');box=page.locator('canvas').bounding_box()
         page.mouse.move(box['x']+point['x'],box['y']+point['y'])
         assert page.locator('#tooltip').is_visible()
@@ -129,6 +131,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         page.locator('#rows tr[data-node="a"]').click()
         assert '3' in page.locator('#details').inner_text()
         assert 'Cluster notes' in page.locator('#details').inner_text()
+        assert '0 direct matches shown; 2 loaded' in page.locator('#details').inner_text()
         page.locator('#rows tr[data-node="b"]').click()
         facts=page.locator('#details').inner_text()
         assert 'LysM' in facts and 'SLH' not in facts  # own evidence, not inherited family domains
@@ -140,9 +143,8 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert len(rows)==1 and rows[0]['protein_id']=='isolate' and rows[0]['heme_motif_count']==''
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#identity').fill('60')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==2
-        with page.expect_download() as dl:page.locator('#download-edges').click()
-        with open(dl.value.path(),newline='') as f:edges=list(csv.DictReader(f))
-        assert [float(e['identity_percent']) for e in edges]==[99,70]
+        assert page.locator('#download-edges').count()==0
+        assert page.evaluate('clusterEvidence.getVisible().edges.map(e=>e.identity_percent)')==[99,70]
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#search').fill('NR product b')
         assert page.locator('#rows tr').count()==1
         assert page.locator('#rows tr').first.locator('td').first.inner_text()=='b'
@@ -157,6 +159,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert llm.main(['--input',str(out.parent/'cluster_csvs'),'--output',str(out),'--report-only'])==0
         page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert 'Partial exported network' in page.locator('#count').inner_text()
+        assert 'Partial similarity data' in page.locator('#network-notice').inner_text()
         assert 'Full SQLite similarity graph is missing' in page.locator('#layout-note').inner_text()
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==2
@@ -169,6 +172,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert llm.main(['--input',str(large/'cluster_csvs'),'--output',str(large/'summary.csv'),'--report-only'])==0
         page.goto((large/'summary_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==205
+        assert 'No sequence-match data loaded' in page.locator('#network-notice').inner_text()
         assert page.locator('#rows tr').count()==200
         page.locator('#table-next').click();assert page.locator('#rows tr').count()==5
         page.locator('#table-prev').click();assert page.locator('#rows tr').count()==200
@@ -225,3 +229,17 @@ def test_bad_exported_preview_fails_instead_of_inventing_similarities(tmp_path,m
     else:
         p=root/'protein_network_edges.tsv';p.write_text(p.read_text().replace('0.99\t0.99','1.9\t0.99'))
     assert llm.main(['--input',str(folder),'--output',str(out),'--report-only'])==2
+
+
+def test_same_mcl_family_is_not_exported_as_an_all_to_all_clique(tmp_path):
+    import sqlite3
+    root,prepared,_=graph(tmp_path)
+    with sqlite3.connect(root/'work/proteins.sqlite') as db:
+        db.execute("UPDATE membership SET cluster='z' WHERE n=3")
+        db.execute('DELETE FROM edges WHERE a=1 AND b=3')
+    prepared[0][2]['proteins'].append(prepared[1][2]['proteins'].pop(0))
+    edges,meta=report.sequence_edges(root,prepared,35,0)
+    assert {(e['source'],e['target']) for e in edges}=={('a','b'),('b','c')}
+    assert not meta['truncated']
+    # A and C are in the same family through B; never invent an A-C alignment.
+    assert {r['protein_id'] for r in prepared[0][2]['proteins']}=={'a','b','c'}

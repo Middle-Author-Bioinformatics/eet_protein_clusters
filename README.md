@@ -538,7 +538,7 @@ The family/sequence reports now open on EET candidates, unresolved and mixed
 families. Strongly supported alternative functions and alternative redox families
 have separate views and audited decision tables; no source proteins are deleted.
 Use `--family-decisions` for explicit reviewer retain/exclude/review decisions.
-Dot positions are locked by default and remain fixed across filtering; layouts
+Dot dragging is disabled and positions remain fixed across filtering; layouts
 are schematic, as in common Cytoscape layouts, not calibrated identity distances.
 
 `find_pdb_structures.py` optionally looks up experimental PDB sequence matches
