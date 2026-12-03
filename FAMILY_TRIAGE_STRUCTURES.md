@@ -63,13 +63,16 @@ python predict_cluster_annotations.py \
 
 Default pipeline reports are `cluster_report.html` and
 `cluster_report_sequences.html`. Standalone report filenames use the supplied
-prediction CSV stem. Both now open on **All families**, showing every saved
-line without an extra identity/support cutoff or default edge cap. The
+prediction CSV stem. Both now open on **All families**. The sequence view uses the faster balanced
+overview at ≥35% identity, with complete available matches retained in CSV; see
+[BALANCED_NETWORK.md](BALANCED_NETWORK.md). The
 **Candidates & unresolved** view remains available from Candidate view.
 
 ## Simpler report controls and missing connections
 
-The default display shows all saved links, including single-pair family links.
+The family view includes single-pair links. The sequence overview now balances
+strongest-neighbor matches with a connectivity backbone rather than plotting
+every redundant saved alignment.
 **Candidate highlight** has four choices:
 
 - All families.
@@ -82,7 +85,7 @@ The default display shows all saved links, including single-pair family links.
 - Unresolved function: unknown or mixed-evidence families.
 
 Selecting a candidate, function group, cluster, or search term **highlights**
-matching dots and their incident lines. Other dots and every loaded line remain
+matching dots and their incident lines. Other dots and qualifying overview lines remain
 plotted as context and stay clickable. Selection does not move the camera or
 recompute coordinates. Tables and the one **Download highlighted evidence CSV**
 button list matching records; they do not limit which graph nodes are drawn.
@@ -96,8 +99,8 @@ requires the same protein. Select all / Clear applies to function checkboxes;
 Reset view also resets the surface facet.
 
 Color and identity/support highlight thresholds are under collapsed **Display
-options**. Thresholds dim lines outside the chosen range rather than removing
-them. Dot dragging is disabled; background panning and zoom remain available.
+options**. Identity/support thresholds reduce the actual lines drawn; biological evidence
+selections continue to change highlighting only. Dot dragging is disabled; background panning and zoom remain available.
 Complete similarity CSV files continue to be written beside the reports.
 
 MCL membership is not an all-to-all identity requirement: A can match B and B

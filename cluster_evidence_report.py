@@ -5,6 +5,9 @@ Invoked by predict_cluster_annotations.py, including --report-only. Standard
 library only. Motifs are sequence matches, not measured heme occupancy.
 """
 from collections import Counter
+from contextlib import nullcontext
+
+from sparse_network import BalancedEdges
 import csv
 from datetime import datetime, timezone
 import hashlib
@@ -305,29 +308,44 @@ def sequence_nodes(prepared, rules):
     return result
 
 
-def sequence_edges(folder, prepared, min_identity, maximum):
+def sequence_edges(folder, prepared, min_identity, maximum, *, mode='all', neighbors=5, display_identity=None, full_csv=None):
+    if display_identity is None:display_identity=min_identity
+    if mode not in {'balanced','all'} or neighbors<1 or not math.isfinite(display_identity) or not 0<=display_identity<=100:
+        raise ValueError('Use sequence network balanced/all, neighbors >=1 and identity 0..100')
     if folder is None:
-        return [], dict(available=False, total_edges=0, embedded_edges=0, truncated=False,
+        if full_csv is not None:Path(full_csv).write_text(csv_text([],SEQUENCE_EDGE_FIELDS))
+        return [], dict(available=False, total_edges=0, eligible_edges=0, embedded_edges=0, truncated=False,
+                        display_mode=mode,neighbors=neighbors,min_identity=display_identity,
                         reason='Saved protein graph unavailable; sequence dots are an inventory, not a similarity layout.')
-    path = Path(folder)/'work/proteins.sqlite'
+    threshold=max(min_identity,display_identity)
     with open_graph(folder) as (db,source_info):
         select_graph(db, prepared)
         query = """ FROM main.edges e JOIN selected x ON x.n=e.a JOIN selected y ON y.n=e.b
                     JOIN proteins a ON a.n=e.a JOIN proteins b ON b.n=e.b
                     WHERE e.identity_percent>=? AND e.a!=e.b"""
         total = db.execute('SELECT COUNT(*)'+query, (min_identity,)).fetchone()[0]
-        # No node sampling: only edge display is bounded. Use both endpoints'
-        # actual identity and coverage; do not confuse these with family means.
         rows = db.execute('SELECT a.original,b.original,e.identity_percent,e.coverage_a,e.coverage_b'+query+
-                          ' ORDER BY e.identity_percent DESC,e.a,e.b LIMIT ?', (min_identity, maximum or -1))
-        edges = []
-        for a,b,identity,ca,cb in rows:
-            if not all(math.isfinite(v) for v in [identity,ca,cb]) or not 0<=identity<=100 or not 0<=ca<=1 or not 0<=cb<=1:
-                raise ValueError('Invalid numeric sequence graph edge')
-            edges.append(dict(source=a,target=b,identity_percent=identity,coverage_a=ca,coverage_b=cb))
-    return edges, dict(source_info,available=True,total_edges=total,embedded_edges=len(edges),truncated=len(edges)<total,
-                       max_edges=maximum,selection='Strongest retained protein-pair identities, then internal endpoint IDs; all sequence nodes retained',
-                       min_identity=min_identity,
+                          ' ORDER BY e.identity_percent DESC,e.a,e.b', (min_identity,))
+        selector=BalancedEdges((r['protein_id'] for _,_,d,_ in prepared for r in d['proteins']),neighbors) if mode=='balanced' else None
+        edges=[];eligible=0
+        with (Path(full_csv).open('w',newline='') if full_csv is not None else nullcontext()) as stream:
+            writer=csv.DictWriter(stream,SEQUENCE_EDGE_FIELDS) if stream is not None else None
+            if writer:writer.writeheader()
+            for a,b,identity,ca,cb in rows:
+                if not all(math.isfinite(v) for v in [identity,ca,cb]) or not 0<=identity<=100 or not 0<=ca<=1 or not 0<=cb<=1:
+                    raise ValueError('Invalid numeric sequence graph edge')
+                edge=dict(source=a,target=b,identity_percent=identity,coverage_a=ca,coverage_b=cb)
+                if writer:writer.writerow(edge)
+                if identity<threshold:continue
+                eligible+=1
+                if selector:selector.add(edge)
+                elif not maximum or len(edges)<maximum:edges.append(edge)
+        if selector:edges,details=selector.finish(maximum)
+        else:details=dict(eligible_edges=eligible,truncated=len(edges)<eligible,sparsified=False)
+    return edges, dict(source_info,**details,available=True,total_edges=total,embedded_edges=len(edges),
+                       display_mode=mode,max_edges=maximum,source_min_identity=min_identity,
+                       selection=('Maximum-identity spanning forest plus strongest k edges per protein' if selector else 'All eligible retained pairs, or explicit strongest-edge limit'),
+                       min_identity=threshold,full_csv=Path(full_csv).name if full_csv is not None else None,
                        metric='Pairwise amino-acid identity of the HSP retained by the original MCL graph; not ANI or genome-wide AAI')
 
 
@@ -339,7 +357,7 @@ def csv_text(rows, fields):
     return stream.getvalue()
 
 
-def write_report(output, prepared, clustering=None, rules_path=None, min_identity=0, sequence_max_edges=0, *, predictions=None, prediction_source=None, family_decisions=None, structures=None):
+def write_report(output, prepared, clustering=None, rules_path=None, min_identity=0, sequence_max_edges=0, *, predictions=None, prediction_source=None, family_decisions=None, structures=None, sequence_network='balanced', sequence_neighbors=5, sequence_min_identity=35):
     output = Path(output).resolve()
     supplied=predictions is not None
     if not supplied and not output.is_file():
@@ -364,7 +382,9 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     for protein in proteins:
         protein['structure_matches']=structure_records.get(protein['protein_id'],[])[:20]
         protein['structure_lookup_status']=sorted(structure_statuses.get(protein['protein_id'],{'not_assessed'}))
-    protein_edges, protein_similarity = sequence_edges(clustering, selected, min_identity, sequence_max_edges)
+    sequence_edges_path = output.with_name(output.stem+'_sequence_similarity.csv')
+    protein_edges, protein_similarity = sequence_edges(clustering, selected, min_identity, sequence_max_edges,
+        mode=sequence_network,neighbors=sequence_neighbors,display_identity=sequence_min_identity,full_csv=sequence_edges_path)
     if clustering is not None and fingerprint(clustering) != similarity['source_sha256']:
         raise ValueError('Protein graph changed between family and sequence exports; retry with a stable graph')
     node_csv, edge_csv = csv_text(nodes, NODE_FIELDS), csv_text(edges, EDGE_FIELDS)
@@ -397,12 +417,11 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     protein_csv = csv_text([dict(row,domains=' | '.join(row['domains']),
                                 predicted_gene=predictions[row['cluster']]['predicted_gene'],
                                 predicted_product=predictions[row['cluster']]['predicted_product']) for row in proteins], SEQUENCE_FIELDS)
-    protein_edge_csv = csv_text(protein_edges, SEQUENCE_EDGE_FIELDS)
     sequence_payload = dict(default_view='all',triage_counts=payload['triage_counts'],annotation_method=annotation_method,version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
                             family_report=html_path.name,similarity=protein_similarity,rules=rules,
                             limitations=payload['limitations'],node_csv=','.join(SEQUENCE_FIELDS)+'\n',edge_csv=','.join(SEQUENCE_EDGE_FIELDS)+'\n')
     render(sequence_path, sequence_payload)
-    sequence_csv_path.write_text(protein_csv); sequence_edges_path.write_text(protein_edge_csv)
+    sequence_csv_path.write_text(protein_csv)
     triage_path.write_text(csv_text(nodes,TRIAGE_FIELDS))
     template_decisions.write_text(csv_text([dict(cluster=n['cluster'],decision='',reason='') for n in nodes],['cluster','decision','reason']))
     with focus_path.open('w',newline='') as stream:
@@ -417,7 +436,7 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
                     input_sha256={str(p):h for p,h,_,_ in selected}, annotation_method=annotation_method,
                     prediction_source=str(prediction_source) if prediction_source else None,
                     predictions_sha256=digest(Path(prediction_source)) if prediction_source else None,
-                    script_sha256=digest(Path(__file__)), graph_reader_sha256=digest(Path(__file__).with_name('saved_similarity_graph.py')), viewer_sha256=digest(script_path), template_sha256=digest(template_path),
+                    script_sha256=digest(Path(__file__)), graph_reader_sha256=digest(Path(__file__).with_name('saved_similarity_graph.py')), viewer_sha256=digest(script_path), template_sha256=digest(template_path), sparsifier_sha256=digest(Path(__file__).with_name('sparse_network.py')),
                     clusters=len(nodes), edges=len(edges), sequences=len(proteins), sequence_similarity=protein_similarity, api_requests=0,
                     output_sha256={str(p):digest(p) for p in [html_path, node_path, edge_path, sequence_path, sequence_csv_path, sequence_edges_path,triage_path,focus_path,template_decisions]})
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True)+'\n')

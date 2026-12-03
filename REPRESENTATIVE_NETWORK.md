@@ -27,9 +27,10 @@ all-pairs matrix and does not force the graph to be connected.
 In contrast, the current main report summarizes the DIAMOND matches retained
 for MCL. The user-provided runs used 35% identity and coordinate-span coverage
 of at least 50% on **both** proteins. Earlier family reports initially hid edges supported by only one protein pair,
-and sequence reports had a default HTML edge cap. This update removes both
-defaults: existing-family and sequence reports start on All families and include
-every saved edge. Missing/partial saved graphs remain explicitly labeled.
+and sequence reports had a default HTML edge cap. The sequence view now uses a balanced ≥35% overview that preserves connectivity
+and strong-neighbor matches, while retaining all available pairs in CSV. Family
+reports include single-pair links. Missing/partial saved graphs remain explicitly
+labeled. See [BALANCED_NETWORK.md](BALANCED_NETWORK.md).
 The representative comparison accepts one representative pair as a real edge.
 Local domain-sized alignments can therefore make the representative graph more
 connected without demonstrating the same full-length architecture or function.
