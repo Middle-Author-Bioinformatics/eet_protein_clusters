@@ -6,11 +6,11 @@ DECISIONS = {
  'eet_candidate': ('Candidate EET-related family', True, '#7b3294'),
  'unknown': ('Unknown / function unresolved', True, '#68737d'),
  'mixed_review': ('Mixed / conflicting evidence', True, '#cc8e27'),
- 'other_function_review': ('Other annotated function — review separately', False, '#477c9c'),
- 'alternative_redox': ('Alternative redox function — review separately', False, '#008c95'),
- 'unrelated_supported': ('Excluded from direct EET screen: supported alternative function', False, '#c4cbd0'),
+ 'other_function_review': ('ABC transport function — separate evidence', False, '#477c9c'),
+ 'alternative_redox': ('Other respiratory redox function', False, '#008c95'),
+ 'unrelated_supported': ('Supported alternative primary function', False, '#c4cbd0'),
  'retained_manual': ('Retained by reviewer', True, '#477b41'),
- 'excluded_manual': ('Excluded by reviewer', False, '#c4cbd0'),
+ 'excluded_manual': ('Marked non-candidate by reviewer', False, '#c4cbd0'),
 }
 MANUAL = {'retain': 'retained_manual', 'exclude': 'excluded_manual', 'review': 'mixed_review'}
 FIELDS=['cluster','screening_decision','focus','decision_source','decision_reason','n_proteins',
@@ -55,6 +55,7 @@ def apply(nodes, overrides):
         if node['cluster'] in overrides:
             decision,reason=overrides[node['cluster']];source='reviewer_override'
         label,focus,color=DECISIONS[decision]
+        if decision=='unrelated_supported':label='Supported function: '+node['annotation_group']
         node.update(screening_decision=decision,screening_label=label,focus=focus,
                     decision_source=source,decision_reason=reason,screening_color=color)
     return nodes

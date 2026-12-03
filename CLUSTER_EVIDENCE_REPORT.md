@@ -271,7 +271,10 @@ included in CSV downloads.
 The default now embeds **every saved edge**, opens on All families, and applies
 no extra browser identity or minimum-support cutoff. The family view includes
 single-pair links. Thus no recorded line is hidden merely by a default display
-setting. The focused candidate and function filters remain available when wanted.
+setting. Candidate and function controls highlight matches without hiding context.
+A surface-domain detected/not-detected facet is available inside Function groups.
+The table and CSV export list highlighted matches; every loaded graph dot and
+line remains plotted, including when highlight identity/support thresholds change.
 An explicit positive `--sequence-max-edges` can cap the strongest links; `0`
 requests the uncapped default:
 

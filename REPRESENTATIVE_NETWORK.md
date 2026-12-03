@@ -95,7 +95,9 @@ python representative_network.py \
 
 Open `representative_comparison/index.html`. It starts on **All families** to
 show cross-family connectivity, and retains the familiar candidate, function,
-search and cluster filters. Its link returns to your detailed original family
+search and cluster highlights. All context nodes/lines remain plotted; the
+evidence table and CSV list the highlighted records. The Function groups menu
+also contains surface-domain detected/not-detected selection. Its link returns to your detailed original family
 report. The source `cluster_report.html` and `clustering/membership.tsv` are
 required. If needed, generate the overview with the existing `--refresh-reports`
 command; the deleted clustering SQLite work folder is not required here.
@@ -190,5 +192,5 @@ and no inheritance of old model predictions by new families. A real-MMseqs2
 integration control searches two 400-aa proteins sharing a 100-aa domain and
 checks that a low-coverage link survives; another runs real `mmseqs cluster`.
 Browser checks verify single-pair edges are visible, source labels/identity
-semantics are clear, and existing filters work. No client protein collection or
+semantics are clear, and existing highlight controls work. No client protein collection or
 historical Cytoscape session was run during implementation.

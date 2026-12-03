@@ -514,7 +514,7 @@ structured surface-domain, canonical heme-motif and domain-prevalence fields.
 Use `--report-only` to refresh existing predictions without API requests or
 rerunning searches. Retained DIAMOND protein-pair identities organize MCL-family
 nodes; this is not genome ANI. Functional colors and reversible, configurable
-triage filters preserve the model-generated names. See
+evidence highlights preserve the model-generated names. See
 [CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for commands and rules.
 
 The companion `OUTPUT_STEM_sequences.html` provides **one dot per protein,
@@ -536,7 +536,10 @@ LLM API. Exact recovery commands and cache-retention guidance are in
 ## Focused family screening and PDB structures
 
 The family/sequence reports open on All families with every saved line shown.
-The focused EET candidates, unresolved and mixed view remains selectable. Strongly supported alternative functions and alternative redox families
+Candidate highlights distinguish same-protein heme + surface evidence, supported
+DNA/RNA/chaperone functions, and unresolved functions. Function groups also
+include a surface-domain detected/not-detected facet. All other nodes and lines
+remain plotted; tables and CSV downloads list highlighted records. Strongly supported alternative functions and alternative redox families
 have separate views and audited decision tables; no source proteins are deleted.
 Use `--family-decisions` for explicit reviewer retain/exclude/review decisions.
 Dot dragging is disabled and positions remain fixed across filtering; layouts

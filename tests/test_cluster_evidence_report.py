@@ -199,8 +199,8 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         page.locator('#rows tr[data-cluster="c1"]').click()
         assert 'Heme + surface, same protein' in page.locator('#details').inner_text()
         assert '4; 4–4' in page.locator('#details').inner_text()
-        page.locator('#status').select_option('focus');assert page.locator('#rows tr').count()==2
-        page.locator('#status').select_option('excluded');assert page.locator('#rows tr').count()==1
+        page.locator('#status').select_option('heme_surface');assert page.locator('#rows tr').count()==1
+        page.locator('#status').select_option('known_other');assert page.locator('#rows tr').count()==1
         assert 'c2' in page.locator('#rows').inner_text()
         with page.expect_download() as download:page.locator('#download').click()
         with open(download.value.path(),newline='') as f:rows=list(csv.DictReader(f))
@@ -209,7 +209,9 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#display-options > summary').click();page.locator('#color').select_option('annotation')
         assert len(page.locator('#legend span').all_inner_texts())==1
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1  # every saved pair is shown by default
-        page.locator('#support').fill('2');assert page.evaluate('clusterEvidence.getVisible().edges.length')==0
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==1
+        page.locator('#support').fill('2');assert page.evaluate('clusterEvidence.getHighlighted().edges.length')==0
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==1
         page.locator('#support').fill('1')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
         page.locator('#identity').fill('60')

@@ -372,7 +372,8 @@ validate these files. Archive work rather than deleting it if you want full
 resume capability; final network TSVs can be sampled previews.
 
 Default evidence reports now open on **All families**, with every saved line
-visible. The focused EET/unknown/mixed view remains selectable, with exclusion reasons in `cluster_report_triage.csv` and a review-decision
+visible. Candidate/function selections now highlight matches without hiding other dots
+or lines. A surface-domain facet is available inside Function groups, with screening reasons in `cluster_report_triage.csv` and a review-decision
 CSV template. `--family-decisions` and `--structures` are supported by normal
 runs and `--refresh-reports`; neither adds API inference or structural searches
 to the default pipeline. See [FAMILY_TRIAGE_STRUCTURES.md](FAMILY_TRIAGE_STRUCTURES.md).

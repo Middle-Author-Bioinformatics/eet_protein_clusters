@@ -113,16 +113,25 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==3
         assert page.evaluate('new Set(clusterEvidence.data.nodes.filter(n=>n.cluster==="z").map(n=>n.cluster_color)).size')==1
-        page.locator('#search').fill('NR product a')
+        page.locator('#status').select_option('heme_surface')
         assert page.evaluate('clusterEvidence.getVisible().nodes.map(n=>n.protein_id)')==['a']
+        assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==3
+        page.locator('#reset').click()
+        page.locator('#group-summary').click();page.locator('#surface-group').select_option('yes')
+        assert set(page.evaluate('clusterEvidence.getHighlighted().nodes.map(n=>n.protein_id)'))=={'a','b'}
+        assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
+        page.locator('#group-summary').click()
         page.locator('#reset').click();page.locator('#status').select_option('all')
         page.locator('#cluster-filter').select_option('z')
         assert page.locator('#rows tr').count()==2
-        assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
+        assert page.evaluate('clusterEvidence.getHighlighted().edges.length')==3
+        assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
         # Stop layout movement for deterministic physical hover and drag.
         page.locator('#display-options > summary').click()
         page.locator('#identity').fill('100')
-        assert 'No connections pass' in page.locator('#network-notice').inner_text()
+        assert 'all saved lines remain plotted' in page.locator('#network-notice').inner_text()
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==3
         point=page.evaluate('clusterEvidence.point("a")');box=page.locator('canvas').bounding_box()
         page.mouse.move(box['x']+point['x'],box['y']+point['y'])
         assert page.locator('#tooltip').is_visible()
@@ -131,7 +140,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         page.locator('#rows tr[data-node="a"]').click()
         assert '3' in page.locator('#details').inner_text()
         assert 'Cluster notes' in page.locator('#details').inner_text()
-        assert '0 direct matches shown; 2 loaded' in page.locator('#details').inner_text()
+        assert '2 direct matches plotted; 0 highlighted' in page.locator('#details').inner_text()
         page.locator('#rows tr[data-node="b"]').click()
         facts=page.locator('#details').inner_text()
         assert 'LysM' in facts and 'SLH' not in facts  # own evidence, not inherited family domains
