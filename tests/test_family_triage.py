@@ -69,7 +69,7 @@ def test_triage_exports_and_focused_membership_keep_every_source_record(tmp_path
     monkeypatch.setattr(llm,'call_api',lambda *a:pytest.fail('Report only must not call model'))
     assert llm.main(['--input',str(folder),'--output',str(out),'--report-only'])==0
     d=payload(out.with_suffix('.html'))
-    assert d['default_view']=='focus' and len(d['nodes'])==3
+    assert d['default_view']=='all' and len(d['nodes'])==3
     assert sum(n['focus'] for n in d['nodes'])==2
     with out.with_name(out.stem+'_focus_membership.tsv').open() as f:focus=list(csv.DictReader(f,delimiter='\t'))
     assert {r['protein_id'] for r in focus}=={'p2','p3'}
@@ -96,8 +96,9 @@ def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
         page=browser.new_page(viewport={'width':1450,'height':1100},offline=True)
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(out.with_suffix('.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()')
-        assert page.locator('#status').input_value()=='focus'
-        assert page.locator('#rows tr').count()==2
+        assert page.locator('#status').input_value()=='all'
+        assert page.locator('#rows tr').count()==5
+        page.locator('#status').select_option('focus');assert page.locator('#rows tr').count()==2
         assert page.locator('#lock-layout').count()==0
         assert not page.locator('#display-options').evaluate('(el)=>el.open')
         assert page.locator('#status option').count()==4
@@ -108,7 +109,7 @@ def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
         assert set(page.locator('#rows tr').evaluate_all('(rows)=>rows.map(row=>row.dataset.cluster)'))=={'d','e'}
         page.locator('#status').select_option('excluded');assert page.locator('#rows tr').count()==1
         assert page.evaluate('clusterEvidence.coordinates()')==before
-        page.locator('#reset').click();assert page.locator('#rows tr').count()==2
+        page.locator('#reset').click();assert page.locator('#rows tr').count()==5
         page.locator('#status').select_option('all')
         page.locator('#group-summary').click();page.locator('#group-clear').click()
         assert page.locator('#rows tr').count()==0

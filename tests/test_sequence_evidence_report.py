@@ -33,7 +33,7 @@ def saved(tmp_path, monkeypatch, cap=50000):
     monkeypatch.delenv('OPENAI_API_KEY',raising=False)
     monkeypatch.setattr(llm,'call_api',lambda *a:pytest.fail('Report refresh must not call API'))
     before=output.read_bytes();db_hash=report.digest(root/'work/proteins.sqlite')
-    assert llm.main(['--input',str(folder),'--output',str(output),'--clustering',str(tmp_path),'--report-only','--sequence-max-edges',str(cap)])==0
+    assert llm.main(['--input',str(folder),'--output',str(output),'--clustering',str(tmp_path),'--report-only','--report-min-identity','35','--sequence-max-edges',str(cap)])==0
     assert output.read_bytes()==before and report.digest(root/'work/proteins.sqlite')==db_hash
     return folder,output,root
 
@@ -243,3 +243,13 @@ def test_same_mcl_family_is_not_exported_as_an_all_to_all_clique(tmp_path):
     assert not meta['truncated']
     # A and C are in the same family through B; never invent an A-C alignment.
     assert {r['protein_id'] for r in prepared[0][2]['proteins']}=={'a','b','c'}
+
+
+def test_default_reports_keep_every_saved_edge_without_an_extra_cutoff(tmp_path,monkeypatch):
+    folder,out,root=saved(tmp_path,monkeypatch,2)
+    assert llm.main(['--input',str(folder),'--output',str(out),'--clustering',str(root),'--report-only'])==0
+    d=payload(out.with_name(out.stem+'_sequences.html'))
+    assert d['default_view']=='all' and d['similarity']['min_identity']==0
+    assert len(d['edges'])==4 and not d['similarity']['truncated']
+    assert min(e['identity_percent'] for e in d['edges'])==20
+    assert payload(out.with_suffix('.html'))['default_view']=='all'

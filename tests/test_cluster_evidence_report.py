@@ -208,7 +208,8 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#search').fill('SLH');assert page.locator('#rows tr').count()==1
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#display-options > summary').click();page.locator('#color').select_option('annotation')
         assert len(page.locator('#legend span').all_inner_texts())==1
-        assert page.evaluate('clusterEvidence.getVisible().edges.length')==0  # one-pair noise hidden by default
+        assert page.evaluate('clusterEvidence.getVisible().edges.length')==1  # every saved pair is shown by default
+        page.locator('#support').fill('2');assert page.evaluate('clusterEvidence.getVisible().edges.length')==0
         page.locator('#support').fill('1')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
         page.locator('#identity').fill('60')

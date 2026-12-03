@@ -519,8 +519,9 @@ triage filters preserve the model-generated names. See
 
 The companion `OUTPUT_STEM_sequences.html` provides **one dot per protein,
 colored by MCL cluster**, with a cluster selector and protein-specific annotation,
-domain and motif details. All sequence dots are retained; `--sequence-max-edges`
-controls only the edge display. Both reports can be regenerated with
+domain and motif details. All sequence dots and saved edges are retained by
+default. Both views start on All families with no additional display cutoff;
+`--sequence-max-edges` optionally caps the edge export when explicitly set. Both reports can be regenerated with
 `--report-only` and no API key. Use the actual saved prediction CSV at `--output`.
 
 The default `protein_pipeline.py` now includes the family and sequence evidence
@@ -534,8 +535,8 @@ LLM API. Exact recovery commands and cache-retention guidance are in
 
 ## Focused family screening and PDB structures
 
-The family/sequence reports now open on EET candidates, unresolved and mixed
-families. Strongly supported alternative functions and alternative redox families
+The family/sequence reports open on All families with every saved line shown.
+The focused EET candidates, unresolved and mixed view remains selectable. Strongly supported alternative functions and alternative redox families
 have separate views and audited decision tables; no source proteins are deleted.
 Use `--family-decisions` for explicit reviewer retain/exclude/review decisions.
 Dot dragging is disabled and positions remain fixed across filtering; layouts

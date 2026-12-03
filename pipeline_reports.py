@@ -8,7 +8,7 @@ from predict_cluster_annotations import input_files, evidence
 from common import LOG, sha256
 
 
-def generate(output, predictions_path=None, sequence_max_edges=50000, rules=None, family_decisions=None, structures=None):
+def generate(output, predictions_path=None, sequence_max_edges=0, rules=None, family_decisions=None, structures=None):
     output=Path(output).resolve();folder=output/'cluster_csvs'
     if not folder.is_dir():
         export_csvs(output/'clustering/membership.tsv',output/'nr_annotated/annotations.tsv',

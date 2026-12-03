@@ -273,8 +273,11 @@ A normal `protein_pipeline.py` run now also generates:
 
 The root `index.html` links to both views. These use the complete retained
 clustering graph rather than an earlier sampled network export. Every sequence
-from every cluster is retained; the sequence HTML shows up to 50,000 strongest
-edges by default. Set `--sequence-max-edges 0` to embed every retained edge.
+from every cluster is retained, and **every saved edge is embedded by default**.
+The reports open on All families with no added identity or support cutoff.
+`--sequence-max-edges 0` explicitly requests the uncapped default; a positive
+value is an optional user-selected limit. Existing search-stage filters still
+apply to which alignments were saved.
 The layout remains schematic; numeric pair identities and coverage are exported.
 See [CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for interpretation.
 
@@ -368,8 +371,8 @@ when reconstructing a graph, also retain `diamond_hits.tsv` and its
 validate these files. Archive work rather than deleting it if you want full
 resume capability; final network TSVs can be sampled previews.
 
-Default evidence reports now open on the focused EET/unknown/mixed family set,
-with exclusion reasons in `cluster_report_triage.csv` and a review-decision
+Default evidence reports now open on **All families**, with every saved line
+visible. The focused EET/unknown/mixed view remains selectable, with exclusion reasons in `cluster_report_triage.csv` and a review-decision
 CSV template. `--family-decisions` and `--structures` are supported by normal
 runs and `--refresh-reports`; neither adds API inference or structural searches
 to the default pipeline. See [FAMILY_TRIAGE_STRUCTURES.md](FAMILY_TRIAGE_STRUCTURES.md).

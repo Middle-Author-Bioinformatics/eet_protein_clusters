@@ -316,7 +316,7 @@ def main(argv=None):
     mode.add_argument('--rebuild-clustering-work',action='store_true',help='Existing run: rebuild only all-versus-all similarity work and evidence reports; preserve MCL groups and all downstream analyses')
     mode.add_argument('--refresh-reports',action='store_true',help='Existing run: refresh evidence reports only; no search, alignment, HMM, tree or API calls')
     p.add_argument('--cluster-predictions',type=Path,help='Optional saved model-prediction CSV; auto-detect a single standard prediction filename')
-    p.add_argument('--sequence-max-edges',type=int,default=50000,help='Sequence-report edge limit, 0 for all; all sequence dots are retained')
+    p.add_argument('--sequence-max-edges',type=int,default=0,help='Optional sequence-report edge limit; default 0 includes every retained edge')
     p.add_argument('--structures',type=Path,help='Optional experimental structure lookup CSV to add evidence links')
     p.add_argument('--family-decisions',type=Path,help='Reviewer retain/exclude/review CSV with cluster,decision,reason')
     p.add_argument('--report-rules',type=Path,help='Optional configurable evidence/function JSON rules')

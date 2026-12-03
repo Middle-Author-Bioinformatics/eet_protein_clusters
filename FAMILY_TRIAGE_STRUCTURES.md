@@ -63,12 +63,14 @@ python predict_cluster_annotations.py \
 
 Default pipeline reports are `cluster_report.html` and
 `cluster_report_sequences.html`. Standalone report filenames use the supplied
-prediction CSV stem. Both now open in the **EET candidates + unknown + mixed**
-view, rather than showing all functional families at once.
+prediction CSV stem. Both now open on **All families**, showing every saved
+line without an extra identity/support cutoff or default edge cap. The
+**Candidates & unresolved** view remains available from Candidate view.
 
 ## Simpler report controls and missing connections
 
-The Candidate view has four choices: **Candidates & unresolved**, **Other
+The default display shows all saved links, including single-pair family links.
+The optional Candidate view has four choices: **Candidates & unresolved**, **Other
 annotated functions**, **Excluded families**, and **All families**. The other
 functions view combines transport and alternative-redox review, while preserving
 the individual evidence labels in selection details and CSVs. It does not change
