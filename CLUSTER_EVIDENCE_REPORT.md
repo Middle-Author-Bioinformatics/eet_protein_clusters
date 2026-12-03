@@ -268,30 +268,22 @@ connected-component placement, zoom, pan, search and cluster selection
 remain available. The table displays 200 rows per page, with every filtered row
 included in CSV downloads.
 
-The default now embeds **every saved edge**, opens on All families, and applies
-no extra browser identity or minimum-support cutoff. The family view includes
-single-pair links. Thus no recorded line is hidden merely by a default display
-setting. Candidate and function controls highlight matches without hiding context.
-A surface-domain detected/not-detected facet is available inside Function groups.
-The table and CSV export list highlighted matches; every loaded graph dot and
-line remains plotted, including when highlight identity/support thresholds change.
-An explicit positive `--sequence-max-edges` can cap the strongest links; `0`
-requests the uncapped default:
+The sequence view now defaults to a **balanced overview at ≥35% identity**:
+five strongest matches per protein plus a maximum-identity spanning forest that
+preserves the available graph's connected components. Every protein remains.
+The full available pairwise table is streamed to the similarity CSV, including
+redundant or low-identity matches omitted from the default HTML. The banner
+states this explicitly. See [BALANCED_NETWORK.md](BALANCED_NETWORK.md).
 
-```bash
---sequence-max-edges 0
-```
-
-A complete viewer of saved links is not an exhaustive alignment of every possible
-protein pair. Original search-stage thresholds still determine which comparisons
-exist, and a partial exported-preview source cannot recover deleted alignments.
-These limitations remain prominently labeled. Refresh existing HTML to apply the
-new defaults; no NR, domain or LLM rerun is required.
+The identity/support controls reduce actual lines shown. Biological candidate,
+function, surface-domain and cluster controls still highlight without removing
+other protein dots. To explicitly return to the dense all-edge display, use
+`--sequence-network all --sequence-min-identity 0 --sequence-max-edges 0`.
+No mode invents matches absent from saved input or reruns a search.
 
 Larger edge sets/files may take longer to generate and display. Neither option
 reruns a search. The additional sibling CSVs are `OUTPUT_STEM_sequence_evidence.csv`
-(all proteins) and `OUTPUT_STEM_sequence_similarity.csv` (the exported edges,
-subject to the stated limit). The report manifest records node counts, complete
+(all proteins) and `OUTPUT_STEM_sequence_similarity.csv` (all available source matches passing the report-generation source cutoff). The report manifest records node counts, complete
 and exported edge counts, selection policy and hashes for both views.
 
 ### Correct command for an existing `cluster_predictions.csv`

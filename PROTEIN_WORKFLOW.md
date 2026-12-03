@@ -273,11 +273,12 @@ A normal `protein_pipeline.py` run now also generates:
 
 The root `index.html` links to both views. These use the complete retained
 clustering graph rather than an earlier sampled network export. Every sequence
-from every cluster is retained, and **every saved edge is embedded by default**.
-The reports open on All families with no added identity or support cutoff.
-`--sequence-max-edges 0` explicitly requests the uncapped default; a positive
-value is an optional user-selected limit. Existing search-stage filters still
-apply to which alignments were saved.
+from every cluster is retained. The default sequence overview keeps the five
+strongest matches per protein at ≥35% identity plus a connectivity-preserving
+backbone, instead of drawing every redundant alignment. The full available
+matches remain in the similarity CSV. See [BALANCED_NETWORK.md](BALANCED_NETWORK.md)
+for refresh commands and the explicit all-edge mode. `--sequence-max-edges 0`
+means no additional cap beyond the selected network mode.
 The layout remains schematic; numeric pair identities and coverage are exported.
 See [CLUSTER_EVIDENCE_REPORT.md](CLUSTER_EVIDENCE_REPORT.md) for interpretation.
 
@@ -371,7 +372,7 @@ when reconstructing a graph, also retain `diamond_hits.tsv` and its
 validate these files. Archive work rather than deleting it if you want full
 resume capability; final network TSVs can be sampled previews.
 
-Default evidence reports now open on **All families**, with every saved line
+Default evidence reports now open on **All families**, with a balanced sequence overview and all protein dots
 visible. Candidate/function selections now highlight matches without hiding other dots
 or lines. A surface-domain facet is available inside Function groups, with screening reasons in `cluster_report_triage.csv` and a review-decision
 CSV template. `--family-decisions` and `--structures` are supported by normal

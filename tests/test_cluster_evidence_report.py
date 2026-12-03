@@ -211,7 +211,7 @@ def test_offline_browser_hover_filter_table_and_download(tmp_path):
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1  # every saved pair is shown by default
         assert page.evaluate('clusterEvidence.getRendered().edges.length')==1
         page.locator('#support').fill('2');assert page.evaluate('clusterEvidence.getHighlighted().edges.length')==0
-        assert page.evaluate('clusterEvidence.getRendered().edges.length')==1
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==0
         page.locator('#support').fill('1')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
         page.locator('#identity').fill('60')

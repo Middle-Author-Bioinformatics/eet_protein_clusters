@@ -56,6 +56,7 @@ def preflight(args):
         if json.loads(previous.read_text())['parameters']['domain_db'] != args.domain_db:
             raise ValueError('Use a separate output directory when switching between Pfam and CDD')
     if args.sequence_max_edges<0:raise ValueError('sequence-max-edges must be >=0')
+    if args.sequence_neighbors<1 or not math.isfinite(args.sequence_min_identity) or not 0<=args.sequence_min_identity<=100:raise ValueError('Sequence neighbors >=1 and minimum identity 0..100 required')
     if args.threads < 1 or args.min_hmm_sequences < 2 or args.min_hmm_columns < 1 or not 1 <= args.seed <= 2147483647:
         raise ValueError('Positive threads/columns, >=2 HMM sequences, and seed 1..2147483647 are required')
     positive = [args.inflation, args.evalue, args.nr_evalue, args.block_size, args.cdd_evalue]
@@ -199,14 +200,14 @@ def saved_results_mode(args):
     previous=args.output/'manifest.json'
     if not previous.is_file() or json.loads(previous.read_text()).get('workflow')!='protein_families':
         raise ValueError('Recovery/refresh needs an existing completed protein_pipeline output directory')
-    if args.threads<1 or args.sequence_max_edges<0:raise ValueError('threads >=1 and sequence-max-edges >=0 required')
+    if args.threads<1 or args.sequence_max_edges<0 or args.sequence_neighbors<1 or not math.isfinite(args.sequence_min_identity) or not 0<=args.sequence_min_identity<=100:raise ValueError('threads/neighbors >=1, edge cap >=0 and sequence identity 0..100 required')
     manifest=dict(tool='protein_pipeline_saved_results',parameters={k:str(v) if isinstance(v,Path) else v for k,v in vars(args).items()},
                   original_pipeline_manifest_sha256=sha256(previous),api_requests=0,
                   skipped_analyses=['MCL','NR','domains','alignments','HMMs','trees'])
     if args.rebuild_clustering_work:
         from rebuild_clustering_work import rebuild
         manifest['work_rebuild']=rebuild(args.input,args.output/'clustering',args.threads,args.tmpdir)
-    manifest['evidence_reports']=evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules,args.family_decisions,args.structures)
+    manifest['evidence_reports']=evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules,args.family_decisions,args.structures,args.sequence_network,args.sequence_neighbors,args.sequence_min_identity)
     dump(args.output/'report_refresh_manifest.json',manifest)
     LOG.info('Saved-result update complete; original analysis manifests and family products preserved')
 
@@ -262,7 +263,7 @@ def run(args):
         manifest['csv_export'] = export_csvs(clustering/'membership.tsv', annotated/'annotations.tsv',
                                             domains, args.output/'cluster_csvs', args.resume or args.force)
         reports(args, tools, manifest)
-        manifest['evidence_reports'] = evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules,args.family_decisions,args.structures)
+        manifest['evidence_reports'] = evidence_reports(args.output,args.cluster_predictions,args.sequence_max_edges,args.report_rules,args.family_decisions,args.structures,args.sequence_network,args.sequence_neighbors,args.sequence_min_identity)
         add_index_links(args.output)
         manifest['output_sha256'] = {str(p.relative_to(args.output)): sha256(p) for p in
                                     [args.output/'cluster_summary.tsv', args.output/'index.html',
@@ -316,7 +317,10 @@ def main(argv=None):
     mode.add_argument('--rebuild-clustering-work',action='store_true',help='Existing run: rebuild only all-versus-all similarity work and evidence reports; preserve MCL groups and all downstream analyses')
     mode.add_argument('--refresh-reports',action='store_true',help='Existing run: refresh evidence reports only; no search, alignment, HMM, tree or API calls')
     p.add_argument('--cluster-predictions',type=Path,help='Optional saved model-prediction CSV; auto-detect a single standard prediction filename')
-    p.add_argument('--sequence-max-edges',type=int,default=0,help='Optional sequence-report edge limit; default 0 includes every retained edge')
+    p.add_argument('--sequence-network',choices=['balanced','all'],default='balanced',help='Balanced connectivity backbone plus strong neighbors, or all eligible sequence edges')
+    p.add_argument('--sequence-neighbors',type=int,default=5,help='Strongest matches per protein in balanced mode; all proteins are retained')
+    p.add_argument('--sequence-min-identity',type=float,default=35,help='Minimum sequence identity drawn; filters actual lines, not just emphasis')
+    p.add_argument('--sequence-max-edges',type=int,default=0,help='Optional extra sequence HTML cap; 0 adds no cap beyond the chosen network mode')
     p.add_argument('--structures',type=Path,help='Optional experimental structure lookup CSV to add evidence links')
     p.add_argument('--family-decisions',type=Path,help='Reviewer retain/exclude/review CSV with cluster,decision,reason')
     p.add_argument('--report-rules',type=Path,help='Optional configurable evidence/function JSON rules')

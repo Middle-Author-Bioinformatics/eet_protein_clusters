@@ -184,6 +184,8 @@ def run(args):
     rules_from(args.report_rules)  # Reject malformed rules before any paid request.
     if args.sequence_max_edges < 0:
         raise ValueError('--sequence-max-edges must be >= 0 (0 means all retained edges)')
+    if args.sequence_neighbors<1 or not math.isfinite(args.sequence_min_identity) or not 0<=args.sequence_min_identity<=100:
+        raise ValueError('Sequence neighbors >=1 and minimum identity 0..100 required')
     args.clustering = resolve_clustering(args.clustering, args.input.parent)
     if args.clustering:
         LOG.info('Using saved similarity data: %s', args.clustering)
@@ -205,7 +207,7 @@ def run(args):
         prepared.append((path, source_hash, data, None if args.local_only or args.report_only else request_body(data, args)))
     read_decisions(args.family_decisions,{data['cluster'] for _,_,data,_ in prepared})
     if args.report_only:
-        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges,family_decisions=args.family_decisions,structures=args.structures)
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges,family_decisions=args.family_decisions,structures=args.structures,sequence_network=args.sequence_network,sequence_neighbors=args.sequence_neighbors,sequence_min_identity=args.sequence_min_identity)
         LOG.info('Wrote %s from saved CSVs; no API requests or searches', report)
         LOG.info('Sequence report: %s', report.with_name(report.stem+'_sequences.html'))
         return 0
@@ -282,7 +284,7 @@ def run(args):
         manifest.update(status='dry_run' if args.dry_run else ('completed_with_errors' if errors else 'complete'),
                         errors=errors, completed_utc=datetime.now(timezone.utc).isoformat(), output_sha256=sha256(args.output))
         save(manifest_path, manifest)
-        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges,family_decisions=args.family_decisions,structures=args.structures)
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges,family_decisions=args.family_decisions,structures=args.structures,sequence_network=args.sequence_network,sequence_neighbors=args.sequence_neighbors,sequence_min_identity=args.sequence_min_identity)
         manifest['html_report'] = str(report)
         manifest['sequence_html_report'] = str(report.with_name(report.stem+'_sequences.html'))
         save(manifest_path, manifest)
@@ -305,7 +307,10 @@ def main(argv=None):
     mode.add_argument('--dry-run', action='store_true', help='Save complete requests locally without any API calls or key')
     mode.add_argument('--report-only', action='store_true', help='Regenerate HTML/evidence tables from existing --output CSV; no API calls, key or search required')
     p.add_argument('--clustering', type=Path, help='Completed MCL folder or pipeline root containing clustering/work/proteins.sqlite; auto-detected beside cluster_csvs')
-    p.add_argument('--sequence-max-edges', type=int, default=0, help='Optional sequence HTML strongest-edge limit; default 0 includes every retained edge')
+    p.add_argument('--sequence-network',choices=['balanced','all'],default='balanced',help='Balanced connectivity backbone plus strong neighbors, or all eligible sequence edges')
+    p.add_argument('--sequence-neighbors',type=int,default=5,help='Strongest matches per protein in balanced mode')
+    p.add_argument('--sequence-min-identity',type=float,default=35,help='Minimum identity for actual sequence lines shown')
+    p.add_argument('--sequence-max-edges', type=int, default=0, help='Optional extra HTML edge cap; 0 adds no cap beyond the chosen network mode')
     p.add_argument('--structures',type=Path,help='Optional find_pdb_structures output CSV for report evidence links')
     p.add_argument('--family-decisions',type=Path,help='Reviewer retain/exclude/review CSV with cluster,decision,reason; report only, never replaces model labels')
     p.add_argument('--report-rules', type=Path, help='Custom JSON function/surface registry rules; default cluster_report_rules.json')

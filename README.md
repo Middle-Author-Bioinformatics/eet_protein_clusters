@@ -519,9 +519,10 @@ evidence highlights preserve the model-generated names. See
 
 The companion `OUTPUT_STEM_sequences.html` provides **one dot per protein,
 colored by MCL cluster**, with a cluster selector and protein-specific annotation,
-domain and motif details. All sequence dots and saved edges are retained by
-default. Both views start on All families with no additional display cutoff;
-`--sequence-max-edges` optionally caps the edge export when explicitly set. Both reports can be regenerated with
+domain and motif details. All sequence dots remain. The default overview uses
+≥35% identity, five strongest matches per protein and a connectivity backbone.
+Full available matches remain in CSV. See [BALANCED_NETWORK.md](BALANCED_NETWORK.md)
+for the fast default and explicit dense all-edge display. Both reports can be regenerated with
 `--report-only` and no API key. Use the actual saved prediction CSV at `--output`.
 
 The default `protein_pipeline.py` now includes the family and sequence evidence
@@ -535,7 +536,8 @@ LLM API. Exact recovery commands and cache-retention guidance are in
 
 ## Focused family screening and PDB structures
 
-The family/sequence reports open on All families with every saved line shown.
+The family/sequence reports open on All families. The sequence view uses the
+balanced overview above; evidence selections highlight without hiding proteins.
 Candidate highlights distinguish same-protein heme + surface evidence, supported
 DNA/RNA/chaperone functions, and unresolved functions. Function groups also
 include a surface-domain detected/not-detected facet. All other nodes and lines

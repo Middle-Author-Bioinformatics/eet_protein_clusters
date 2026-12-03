@@ -130,8 +130,9 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         # Stop layout movement for deterministic physical hover and drag.
         page.locator('#display-options > summary').click()
         page.locator('#identity').fill('100')
-        assert 'all saved lines remain plotted' in page.locator('#network-notice').inner_text()
-        assert page.evaluate('clusterEvidence.getRendered().edges.length')==3
+        assert 'Balanced display' in page.locator('#network-notice').inner_text()
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==0
+        assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
         point=page.evaluate('clusterEvidence.point("a")');box=page.locator('canvas').bounding_box()
         page.mouse.move(box['x']+point['x'],box['y']+point['y'])
         assert page.locator('#tooltip').is_visible()
@@ -140,7 +141,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         page.locator('#rows tr[data-node="a"]').click()
         assert '3' in page.locator('#details').inner_text()
         assert 'Cluster notes' in page.locator('#details').inner_text()
-        assert '2 direct matches plotted; 0 highlighted' in page.locator('#details').inner_text()
+        assert '0 direct matches plotted; 0 highlighted' in page.locator('#details').inner_text()
         page.locator('#rows tr[data-node="b"]').click()
         facts=page.locator('#details').inner_text()
         assert 'LysM' in facts and 'SLH' not in facts  # own evidence, not inherited family domains
@@ -152,6 +153,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert len(rows)==1 and rows[0]['protein_id']=='isolate' and rows[0]['heme_motif_count']==''
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#identity').fill('60')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==2
+        assert page.evaluate('clusterEvidence.getRendered().edges.length')==2
         assert page.locator('#download-edges').count()==0
         assert page.evaluate('clusterEvidence.getVisible().edges.map(e=>e.identity_percent)')==[99,70]
         page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#search').fill('NR product b')
@@ -254,11 +256,14 @@ def test_same_mcl_family_is_not_exported_as_an_all_to_all_clique(tmp_path):
     assert {r['protein_id'] for r in prepared[0][2]['proteins']}=={'a','b','c'}
 
 
-def test_default_reports_keep_every_saved_edge_without_an_extra_cutoff(tmp_path,monkeypatch):
+def test_default_balanced_report_keeps_full_csv_and_filters_display(tmp_path,monkeypatch):
     folder,out,root=saved(tmp_path,monkeypatch,2)
     assert llm.main(['--input',str(folder),'--output',str(out),'--clustering',str(root),'--report-only'])==0
     d=payload(out.with_name(out.stem+'_sequences.html'))
-    assert d['default_view']=='all' and d['similarity']['min_identity']==0
-    assert len(d['edges'])==4 and not d['similarity']['truncated']
-    assert min(e['identity_percent'] for e in d['edges'])==20
+    assert d['default_view']=='all' and d['similarity']['min_identity']==35
+    assert len(d['edges'])==3 and not d['similarity']['truncated']
+    assert min(e['identity_percent'] for e in d['edges'])>=35
+    assert d['similarity']['total_edges']==4 and d['similarity']['display_mode']=='balanced'
+    with out.with_name(out.stem+'_sequence_similarity.csv').open() as f:
+        assert len(list(csv.DictReader(f)))==4
     assert payload(out.with_suffix('.html'))['default_view']=='all'
