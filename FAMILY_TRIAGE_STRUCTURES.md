@@ -24,8 +24,7 @@ AAI. Layout is initialized once from the exported links. Filters change visible
 nodes and the camera without recalculating node positions. Initial spring
 relaxation runs only for graphs of at most 10,000 nodes; positions can settle
 briefly on opening. Above that size, component placement is static. Node dragging
-is locked by default; zoom/pan, hover, selection and searches remain available.
-Unlocking positions permits manual rearrangement. Missing or capped links are
+is disabled; zoom/pan, hover, selection and searches remain available. Missing or capped links are
 still explicitly reported; unrelated/disconnected components have no calibrated
 inter-component distance.
 
@@ -66,6 +65,40 @@ Default pipeline reports are `cluster_report.html` and
 `cluster_report_sequences.html`. Standalone report filenames use the supplied
 prediction CSV stem. Both now open in the **EET candidates + unknown + mixed**
 view, rather than showing all functional families at once.
+
+## Simpler report controls and missing connections
+
+The Candidate view has four choices: **Candidates & unresolved**, **Other
+annotated functions**, **Excluded families**, and **All families**. The other
+functions view combines transport and alternative-redox review, while preserving
+the individual evidence labels in selection details and CSVs. It does not change
+screening rules or existing predictions.
+
+**Function groups** is a checkbox dropdown: select several groups together
+(they are combined with OR), or use Select all / Clear. Candidate view, search and
+MCL-cluster filters are applied together. Color and edge thresholds are under
+collapsed **Display options**. Dot dragging is disabled; background panning and
+zooming remain available. There is one **Download evidence CSV** button, covering
+all filtered rows rather than only the visible table page. Complete similarity
+CSVs continue to be written beside the reports.
+
+MCL membership is not an all-to-all identity requirement: A can match B and B
+can match C without an A–C edge. The viewer never draws an alignment just because
+two proteins share a cluster. Missing edges can also result from display cutoffs,
+the HTML edge cap, an exported-preview fallback, or unavailable saved graph data.
+A prominent notice now distinguishes these cases. The selected sequence shows
+its displayed versus HTML-loaded direct-match counts and visible family size;
+loaded counts are not a claim about alignments absent from a partial/capped file.
+
+If a filter removes the selected dot, selection is cleared and the panel asks
+you to select a visible protein/cluster. The old “Selection hidden by filters”
+message meant the previously selected dot was outside the current view, not
+that the protein was deleted or lacked annotations.
+
+Use the refresh command above to regenerate reports without searches. If the
+notice says the full graph is missing, `--rebuild-clustering-work` restores saved
+work or reruns only the protein-versus-protein search, as documented in
+[PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md); it does not rerun NR or domain analysis.
 
 ## Systematic family decisions
 

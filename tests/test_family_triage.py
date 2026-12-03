@@ -83,6 +83,13 @@ def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
         pytest.skip('Set EET_BROWSER_EXECUTABLE')
     from playwright.sync_api import sync_playwright
     folder,out=sample(tmp_path)
+    other={'d':row('p4','cytochrome c nitrite reductase NrfA',hemes=4,domains='NrfA-like'),
+           'e':row('p5','ABC transporter ATP-binding protein',hemes=2,domains='ABC_tran [PF00005]')}
+    for cluster,protein in other.items():
+        with (folder/(cluster+'.csv')).open('w',newline='') as f:
+            w=csv.DictWriter(f,list(protein));w.writeheader();w.writerow(protein)
+    with out.open('a',newline='') as f:
+        csv.DictWriter(f,llm.FIELDS).writerows(dict(cluster=c,predicted_gene='modelGene',predicted_product='Model product',notes='') for c in other)
     assert llm.main(['--input',str(folder),'--output',str(out),'--report-only'])==0
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
@@ -90,12 +97,42 @@ def test_browser_focus_and_fixed_coordinates_across_filters(tmp_path):
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(out.with_suffix('.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()')
         assert page.locator('#status').input_value()=='focus'
-        assert page.locator('#rows tr').count()==2 and page.locator('#lock-layout').is_checked()
+        assert page.locator('#rows tr').count()==2
+        assert page.locator('#lock-layout').count()==0
+        assert not page.locator('#display-options').evaluate('(el)=>el.open')
+        assert page.locator('#status option').count()==4
+        assert page.locator('#download-edges').count()==0
         before=page.evaluate('clusterEvidence.coordinates()')
-        page.locator('#status').select_option('all');assert page.locator('#rows tr').count()==3
+        page.locator('#status').select_option('all');assert page.locator('#rows tr').count()==5
+        page.locator('#status').select_option('other');assert page.locator('#rows tr').count()==2
+        assert set(page.locator('#rows tr').evaluate_all('(rows)=>rows.map(row=>row.dataset.cluster)'))=={'d','e'}
         page.locator('#status').select_option('excluded');assert page.locator('#rows tr').count()==1
         assert page.evaluate('clusterEvidence.coordinates()')==before
         page.locator('#reset').click();assert page.locator('#rows tr').count()==2
+        page.locator('#status').select_option('all')
+        page.locator('#group-summary').click();page.locator('#group-clear').click()
+        assert page.locator('#rows tr').count()==0
+        page.locator('#group input[value="unresolved"]').check()
+        assert page.locator('#rows tr').count()==1
+        page.locator('#group input[value="cytochrome"]').check()
+        assert page.locator('#rows tr').count()==2
+        assert '2 selected' in page.locator('#group-summary').inner_text()
+        page.locator('#group-summary').click()
+        page.locator('#rows tr[data-cluster="c"]').click()
+        page.locator('#search').fill('hypothetical')
+        assert page.locator('#details h2').inner_text()=='Select a cluster'
+        assert 'Filters changed' in page.locator('#details').inner_text()
+        assert 'Selection hidden' not in page.locator('#details').inner_text()
+        page.locator('#reset').click()
+        assert all(page.locator('#group input').nth(i).is_checked() for i in range(page.locator('#group input').count()))
+        assert page.evaluate('clusterEvidence.coordinates()')==before
+        camera=page.evaluate('clusterEvidence.getCamera()')
+        box=page.locator('canvas').bounding_box();point=page.evaluate('clusterEvidence.point("c")')
+        page.mouse.move(box['x']+point['x'],box['y']+point['y']);page.mouse.down()
+        page.mouse.move(box['x']+point['x']+30,box['y']+point['y']+20);page.mouse.up()
+        assert page.evaluate('clusterEvidence.coordinates()')==before
+        assert page.evaluate('clusterEvidence.getCamera()')!=camera
+        page.locator('#reset').click()
         if os.environ.get('NETWORK_TEST_ARTIFACTS'):
             Path(os.environ['NETWORK_TEST_ARTIFACTS']).mkdir(exist_ok=True)
             page.screenshot(path=str(Path(os.environ['NETWORK_TEST_ARTIFACTS'])/'focused-family-triage.png'),full_page=True)
