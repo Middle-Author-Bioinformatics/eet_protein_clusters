@@ -16,9 +16,11 @@ import sqlite3
 
 from cluster_annotation_votes import SURFACE_MODELS, clean, frequencies, MISSING
 from saved_similarity_graph import has_preview, fingerprint, open_graph
+from family_triage import apply as apply_triage, read_decisions, FIELDS as TRIAGE_FIELDS
+from structure_evidence import attach as attach_structures
 
 REPORT_VERSION = 2
-NODE_FIELDS = ['cluster', 'n_proteins', 'predicted_gene', 'predicted_product', 'annotation_group',
+NODE_FIELDS = ['screening_decision','focus','decision_source','decision_reason','cluster', 'n_proteins', 'predicted_gene', 'predicted_product', 'annotation_group',
                'candidate_status', 'status_reason', 'surface_domain', 'surface_proteins',
                'heme_protein', 'heme_proteins', 'heme_motifs_median', 'heme_motifs_min',
                'heme_motifs_max', 'heme_surface_same_protein', 'g5_context_proteins',
@@ -183,6 +185,8 @@ def metrics(data, prediction, rules):
                 notes=prediction.get('notes', ''), annotation_group=group, group=group_id,
                 color=category['color'] if category else ('#68737d' if group_id == 'mixed' else '#a3abb1'),
                 candidate_status=status, status_reason=reason,
+                separate_function_review=bool(category and category.get('review_separately')
+                    and concordant[category['id']]/n>=rules['category_min_fraction'] and not cytochrome_domains),
                 surface_domain='Yes' if surface else 'No', surface_proteins=surface,
                 heme_protein=('Yes' if any(motifs) else 'No') if available else 'Unavailable',
                 heme_proteins=sum(v > 0 for v in motifs) if available else None,
@@ -335,7 +339,7 @@ def csv_text(rows, fields):
     return stream.getvalue()
 
 
-def write_report(output, prepared, clustering=None, rules_path=None, min_identity=35, sequence_max_edges=50000, *, predictions=None, prediction_source=None):
+def write_report(output, prepared, clustering=None, rules_path=None, min_identity=35, sequence_max_edges=50000, *, predictions=None, prediction_source=None, family_decisions=None, structures=None):
     output = Path(output).resolve()
     supplied=predictions is not None
     if not supplied and not output.is_file():
@@ -350,10 +354,16 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     nodes = [metrics(data, predictions[data['cluster']], rules) for _, _, data, _ in prepared if data['cluster'] in predictions]
     if not nodes:
         raise ValueError('No saved prediction rows match the input cluster CSVs')
+    decisions=read_decisions(family_decisions,{n['cluster'] for n in nodes})
+    apply_triage(nodes,decisions)
+    structure_records,structure_statuses=attach_structures(nodes,prepared,structures)
     # Only include clusters actually written, including a partial API run.
     selected = [item for item in prepared if item[2]['cluster'] in predictions]
     edges, similarity = similarity_edges(clustering, selected, nodes, min_identity)
     proteins = sequence_nodes(selected, rules)
+    for protein in proteins:
+        protein['structure_matches']=structure_records.get(protein['protein_id'],[])[:20]
+        protein['structure_lookup_status']=sorted(structure_statuses.get(protein['protein_id'],{'not_assessed'}))
     protein_edges, protein_similarity = sequence_edges(clustering, selected, min_identity, sequence_max_edges)
     if clustering is not None and fingerprint(clustering) != similarity['source_sha256']:
         raise ValueError('Protein graph changed between family and sequence exports; retry with a stable graph')
@@ -364,8 +374,13 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     sequence_path = output.with_name(output.stem+'_sequences.html')
     sequence_csv_path = output.with_name(output.stem+'_sequence_evidence.csv')
     sequence_edges_path = output.with_name(output.stem+'_sequence_similarity.csv')
+    triage_path=output.with_name(output.stem+'_triage.csv')
+    focus_path=output.with_name(output.stem+'_focus_membership.tsv')
+    template_decisions=output.with_name(output.stem+'_decisions_template.csv')
+    if family_decisions is not None and Path(family_decisions).resolve() in {triage_path,focus_path,template_decisions}:
+        raise ValueError('Use a separate reviewer-decision CSV, not a generated triage/template output')
     manifest_path = output.with_name(output.stem+'_report_manifest.json')
-    payload = dict(annotation_method=annotation_method,version=REPORT_VERSION, view='families', sequence_report=sequence_path.name, nodes=nodes, edges=edges, similarity=similarity,
+    payload = dict(default_view='focus',triage_counts=dict(Counter(n['screening_decision'] for n in nodes)),annotation_method=annotation_method,version=REPORT_VERSION, view='families', sequence_report=sequence_path.name, nodes=nodes, edges=edges, similarity=similarity,
                    rules=rules, node_csv=node_csv, edge_csv=edge_csv,
                    summary='Protein-family evidence overview',
                    limitations=['Heme-protein is a canonical CXXCH motif screen. Counts estimate motif sites, not measured hemes.',
@@ -383,19 +398,27 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
                                 predicted_gene=predictions[row['cluster']]['predicted_gene'],
                                 predicted_product=predictions[row['cluster']]['predicted_product']) for row in proteins], SEQUENCE_FIELDS)
     protein_edge_csv = csv_text(protein_edges, SEQUENCE_EDGE_FIELDS)
-    sequence_payload = dict(annotation_method=annotation_method,version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
+    sequence_payload = dict(default_view='focus',triage_counts=payload['triage_counts'],annotation_method=annotation_method,version=REPORT_VERSION,view='sequences',nodes=proteins,clusters=nodes,edges=protein_edges,
                             family_report=html_path.name,similarity=protein_similarity,rules=rules,
                             limitations=payload['limitations'],node_csv=','.join(SEQUENCE_FIELDS)+'\n',edge_csv=','.join(SEQUENCE_EDGE_FIELDS)+'\n')
     render(sequence_path, sequence_payload)
     sequence_csv_path.write_text(protein_csv); sequence_edges_path.write_text(protein_edge_csv)
+    triage_path.write_text(csv_text(nodes,TRIAGE_FIELDS))
+    template_decisions.write_text(csv_text([dict(cluster=n['cluster'],decision='',reason='') for n in nodes],['cluster','decision','reason']))
+    with focus_path.open('w',newline='') as stream:
+        writer=csv.DictWriter(stream,['protein_id','cluster','screening_decision'],delimiter='\t');writer.writeheader()
+        focused={n['cluster']:n['screening_decision'] for n in nodes if n['focus']}
+        writer.writerows(dict(protein_id=p['protein_id'],cluster=p['cluster'],screening_decision=focused[p['cluster']]) for p in proteins if p['cluster'] in focused)
     manifest = dict(tool='cluster_evidence_report', schema=REPORT_VERSION,
-                    created_utc=datetime.now(timezone.utc).isoformat(), rules=rule_source,
+                    created_utc=datetime.now(timezone.utc).isoformat(), rules=rule_source, triage_counts=payload['triage_counts'],
+                    family_decisions_sha256=digest(Path(family_decisions)) if family_decisions else None,
+                    structures_sha256=digest(Path(structures)) if structures else None,
                     rules_used=rules, similarity=similarity,
                     input_sha256={str(p):h for p,h,_,_ in selected}, annotation_method=annotation_method,
                     prediction_source=str(prediction_source) if prediction_source else None,
                     predictions_sha256=digest(Path(prediction_source)) if prediction_source else None,
                     script_sha256=digest(Path(__file__)), graph_reader_sha256=digest(Path(__file__).with_name('saved_similarity_graph.py')), viewer_sha256=digest(script_path), template_sha256=digest(template_path),
                     clusters=len(nodes), edges=len(edges), sequences=len(proteins), sequence_similarity=protein_similarity, api_requests=0,
-                    output_sha256={str(p):digest(p) for p in [html_path, node_path, edge_path, sequence_path, sequence_csv_path, sequence_edges_path]})
+                    output_sha256={str(p):digest(p) for p in [html_path, node_path, edge_path, sequence_path, sequence_csv_path, sequence_edges_path,triage_path,focus_path,template_decisions]})
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True)+'\n')
     return html_path

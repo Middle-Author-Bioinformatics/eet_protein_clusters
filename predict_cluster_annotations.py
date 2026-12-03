@@ -21,6 +21,7 @@ import sqlite3
 from summarize_clusters_llm import APIError, API_URL, DEFAULT_MODEL, call_api, packed, save, sha256
 from cluster_annotation_votes import GENE_COLUMNS, reasoning_context, summarize
 from cluster_evidence_report import write_report, rules_from, resolve_clustering
+from family_triage import read_decisions
 
 # Optional local-only alternative to the OPENAI_API_KEY environment variable.
 API_KEY = ""
@@ -202,8 +203,9 @@ def run(args):
         if sha256(path) != source_hash:
             raise ValueError(f'{path}: changed while reading; use stable input CSVs')
         prepared.append((path, source_hash, data, None if args.local_only or args.report_only else request_body(data, args)))
+    read_decisions(args.family_decisions,{data['cluster'] for _,_,data,_ in prepared})
     if args.report_only:
-        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges)
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges,family_decisions=args.family_decisions,structures=args.structures)
         LOG.info('Wrote %s from saved CSVs; no API requests or searches', report)
         LOG.info('Sequence report: %s', report.with_name(report.stem+'_sequences.html'))
         return 0
@@ -280,7 +282,7 @@ def run(args):
         manifest.update(status='dry_run' if args.dry_run else ('completed_with_errors' if errors else 'complete'),
                         errors=errors, completed_utc=datetime.now(timezone.utc).isoformat(), output_sha256=sha256(args.output))
         save(manifest_path, manifest)
-        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges)
+        report = write_report(args.output, prepared, args.clustering, args.report_rules, args.report_min_identity, args.sequence_max_edges,family_decisions=args.family_decisions,structures=args.structures)
         manifest['html_report'] = str(report)
         manifest['sequence_html_report'] = str(report.with_name(report.stem+'_sequences.html'))
         save(manifest_path, manifest)
@@ -304,6 +306,8 @@ def main(argv=None):
     mode.add_argument('--report-only', action='store_true', help='Regenerate HTML/evidence tables from existing --output CSV; no API calls, key or search required')
     p.add_argument('--clustering', type=Path, help='Completed MCL folder or pipeline root containing clustering/work/proteins.sqlite; auto-detected beside cluster_csvs')
     p.add_argument('--sequence-max-edges', type=int, default=50000, help='Sequence HTML strongest-edge limit; all sequence dots are kept. 0 includes all retained edges')
+    p.add_argument('--structures',type=Path,help='Optional find_pdb_structures output CSV for report evidence links')
+    p.add_argument('--family-decisions',type=Path,help='Reviewer retain/exclude/review CSV with cluster,decision,reason; report only, never replaces model labels')
     p.add_argument('--report-rules', type=Path, help='Custom JSON function/surface registry rules; default cluster_report_rules.json')
     p.add_argument('--report-min-identity', type=float, default=35, help='Minimum individual retained protein-pair identity for report aggregation')
     mode.add_argument('--local-only', action='store_true', help='Compute the same votes and curated heme/surface flags without API calls or evidence-size cap')

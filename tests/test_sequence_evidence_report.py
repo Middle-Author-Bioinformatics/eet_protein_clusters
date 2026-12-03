@@ -58,7 +58,7 @@ def test_all_sequence_nodes_annotations_row_evidence_and_capped_exact_edges(tmp_
     assert next(r for r in rows if r['protein_id']=='isolate')['heme_motif_count']==''
     manifest=json.loads(out.with_name(out.stem+'_report_manifest.json').read_text())
     assert manifest['sequences']==5 and manifest['api_requests']==0
-    assert len(manifest['output_sha256'])==6
+    assert len(manifest['output_sha256'])==9
     assert payload(out.with_suffix('.html'))['sequence_report']==out.stem+'_sequences.html'
 
 
@@ -107,7 +107,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
         page=browser.new_page(offline=True,accept_downloads=True,viewport={'width':1450,'height':1100})
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-        page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence')
+        page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert page.locator('#color').input_value()=='cluster'
         assert page.locator('#support-control').is_hidden()
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
@@ -115,7 +115,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert page.evaluate('new Set(clusterEvidence.data.nodes.filter(n=>n.cluster==="z").map(n=>n.cluster_color)).size')==1
         page.locator('#status').select_option('prioritize_surface_heme')
         assert page.evaluate('clusterEvidence.getVisible().nodes.map(n=>n.protein_id)')==['a']
-        page.locator('#reset').click()
+        page.locator('#reset').click();page.locator('#status').select_option('all')
         page.locator('#cluster-filter').select_option('z')
         assert page.locator('#rows tr').count()==2
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
@@ -138,15 +138,15 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         with page.expect_download() as dl:page.locator('#download').click()
         with open(dl.value.path(),newline='') as f:rows=list(csv.DictReader(f))
         assert len(rows)==1 and rows[0]['protein_id']=='isolate' and rows[0]['heme_motif_count']==''
-        page.locator('#reset').click();page.locator('#identity').fill('60')
+        page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#identity').fill('60')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==2
         with page.expect_download() as dl:page.locator('#download-edges').click()
         with open(dl.value.path(),newline='') as f:edges=list(csv.DictReader(f))
         assert [float(e['identity_percent']) for e in edges]==[99,70]
-        page.locator('#reset').click();page.locator('#search').fill('NR product b')
+        page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#search').fill('NR product b')
         assert page.locator('#rows tr').count()==1
         assert page.locator('#rows tr').first.locator('td').first.inner_text()=='b'
-        page.locator('#reset').click();page.locator('#rows tr[data-node="a"]').click()
+        page.locator('#reset').click();page.locator('#status').select_option('all');page.locator('#rows tr[data-node="a"]').click()
         if os.environ.get('NETWORK_TEST_ARTIFACTS'):
             folder=Path(os.environ['NETWORK_TEST_ARTIFACTS']);folder.mkdir(exist_ok=True)
             page.screenshot(path=str(folder/'sequence-evidence-report.png'),full_page=True)
@@ -155,7 +155,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert page.locator('#rows tr').count()==3
         preview(out.parent/'clustering')
         assert llm.main(['--input',str(out.parent/'cluster_csvs'),'--output',str(out),'--report-only'])==0
-        page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence')
+        page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert 'Partial exported network' in page.locator('#count').inner_text()
         assert 'Full SQLite similarity graph is missing' in page.locator('#layout-note').inner_text()
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
@@ -167,7 +167,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         with (large/'summary.csv').open('w',newline='') as f:
             w=csv.DictWriter(f,llm.FIELDS);w.writeheader();w.writerow(dict(cluster='z',predicted_gene='unknown',predicted_product='Model product',notes=''))
         assert llm.main(['--input',str(large/'cluster_csvs'),'--output',str(large/'summary.csv'),'--report-only'])==0
-        page.goto((large/'summary_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence')
+        page.goto((large/'summary_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==205
         assert page.locator('#rows tr').count()==200
         page.locator('#table-next').click();assert page.locator('#rows tr').count()==5

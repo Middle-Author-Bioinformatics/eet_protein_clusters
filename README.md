@@ -531,3 +531,21 @@ alignments require only the protein-versus-protein DIAMOND search. Use
 `--refresh-reports` for a completely search-free refresh. Neither mode calls an
 LLM API. Exact recovery commands and cache-retention guidance are in
 [PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md#default-evidence-reports-and-recovery-after-deleting-clusteringwork).
+
+## Focused family screening and PDB structures
+
+The family/sequence reports now open on EET candidates, unresolved and mixed
+families. Strongly supported alternative functions and alternative redox families
+have separate views and audited decision tables; no source proteins are deleted.
+Use `--family-decisions` for explicit reviewer retain/exclude/review decisions.
+Dot positions are locked by default and remain fixed across filtering; layouts
+are schematic, as in common Cytoscape layouts, not calibrated identity distances.
+
+`find_pdb_structures.py` optionally looks up experimental PDB sequence matches
+from FAA proteins, retains embedded GenBank/RefSeq accessions, distinguishes
+identical sequences from partial/homolog templates and can download mmCIFs.
+Focused longest-representative lookup is available for large collections. Use
+`--structures` when refreshing reports to attach these structural observations
+without automatically transferring function. See
+[FAMILY_TRIAGE_STRUCTURES.md](FAMILY_TRIAGE_STRUCTURES.md) for exact commands,
+policy definitions, curation workflow, interpretation and API behavior.
