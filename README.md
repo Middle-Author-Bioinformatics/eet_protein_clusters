@@ -549,3 +549,15 @@ Focused longest-representative lookup is available for large collections. Use
 without automatically transferring function. See
 [FAMILY_TRIAGE_STRUCTURES.md](FAMILY_TRIAGE_STRUCTURES.md) for exact commands,
 policy definitions, curation workflow, interpretation and API behavior.
+
+
+## Independent representative search (Cytoscape workflow comparison)
+
+The final Gram-positive section of the supplied historical workflow used
+`mmseqs cluster`, extracted representatives, and performed a **separate**
+representative-versus-representative `mmseqs search`. This is different from
+plotting the filtered MCL input graph. `representative_network.py` adds that
+comparison without changing the existing family/sequence reports, annotations
+or MCL assignments. It can optionally generate separate MMseqs2 families.
+See [REPRESENTATIVE_NETWORK.md](REPRESENTATIVE_NETWORK.md) for the source audit,
+installation, commands, identity/coverage caveats and exact outputs.

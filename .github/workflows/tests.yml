@@ -6,6 +6,7 @@ jobs:
     env:
       EET_BROWSER_EXECUTABLE: /usr/bin/google-chrome
       REQUIRE_BROWSER_TESTS: 1
+      REQUIRE_MMSEQS_TESTS: 1
       NETWORK_TEST_ARTIFACTS: test-artifacts
     strategy:
       matrix:
@@ -15,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: sudo apt-get update && sudo apt-get install -y mcl diamond-aligner mafft fasttree
+      - run: sudo apt-get update && sudo apt-get install -y mcl diamond-aligner mafft fasttree mmseqs2
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest -q
       - run: python cluster_domains.py --help
@@ -26,6 +27,7 @@ jobs:
       - run: python -S download_cdd.py --help
       - run: python cluster_cdd.py --help
       - run: python protein_pipeline.py --help
+      - run: python representative_network.py --help
       - run: python -S export_cluster_csvs.py --help
       - run: python -S predict_cluster_annotations.py --help
       - uses: actions/upload-artifact@v4
