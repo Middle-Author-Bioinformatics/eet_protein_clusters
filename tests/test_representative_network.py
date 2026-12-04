@@ -145,7 +145,9 @@ def test_browser_representative_network_keeps_one_pair_edges_and_context(tmp_pat
         assert page.locator('#status').input_value()=='all'
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==1
         assert page.locator('#support-control').is_hidden()
+        page.locator('#network-details-summary').click()
         assert 'score-based estimate' in page.locator('#network-notice').inner_text()
+        page.locator('#network-details-summary').click()
         page.locator('#rows tr[data-cluster="a"]').click();assert 'Representative: p1' in page.locator('#details').inner_text()
         page.locator('#display-options > summary').click();page.locator('#identity').fill('35')
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==0
