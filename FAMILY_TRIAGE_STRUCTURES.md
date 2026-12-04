@@ -113,8 +113,7 @@ loaded counts are not a claim about alignments absent from a partial/capped file
 
 A selected protein remains accessible when highlight choices change, even if it
 is outside the new highlighted set. No “Selection hidden by filters” message is
-needed because context dots remain visible. Sequence details distinguish the
-number of direct matches plotted from those currently emphasized.
+needed because context dots remain visible. Per-protein connection statistics are omitted from the selection panel.
 
 Use the refresh command above to regenerate reports without searches. If the
 notice says the full graph is missing, `--rebuild-clustering-work` restores saved
@@ -328,3 +327,17 @@ as an identical full sequence with accession confirmation. Repeating with
 `--resume` made zero network requests. No project protein collection was queried,
 no paid model calls were made, and no biological accuracy benchmark or structural
 prediction/Foldseek run is claimed.
+
+## Compact report layout
+
+The blue title bar now contains only a short view description and navigation.
+Display options, network statistics/download links and connection help are
+collapsed above the plot. Open **Network details** for available/displayed edge
+counts, source limitations and the complete pairwise CSV. A missing/partial
+similarity source is labeled in its summary even while collapsed.
+
+The color legend is in a scrollable **Cluster colors** / **Color legend** panel
+on the right. Click its heading to minimize or restore it; the selected-protein
+panel expands into the free space. The selection panel no longer lists sequence
+connection counts. Scientific definitions remain under the expandable methods.
+These layout changes require only the usual report refresh.

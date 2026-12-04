@@ -67,7 +67,8 @@ the same three sequence-display options.
   drawn. Family lines summarize retained protein-pair identities; they are not
   genome-wide AAI or ANI. Representative-search lines retain their separately
   labeled MMseqs2 identity metric.
-- The banner reports the reduced overview count and links to the complete
+- The expandable **Network details** section reports the reduced overview count
+  and links to the complete
   available pairwise CSV. Missing lines in a sparse overview are a deliberate
   display choice, not proof that proteins are unalignable or have no identity.
 

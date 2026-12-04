@@ -109,6 +109,19 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert page.locator('#color').input_value()=='cluster'
+        assert page.locator('header').bounding_box()['height']<70
+        assert 'singletons' not in page.locator('#report-description').inner_text()
+        assert page.locator('#network-notice').is_hidden() and page.locator('#count').is_hidden()
+        assert page.locator('#triage-summary').is_hidden()
+        assert page.locator('#legend-title').inner_text()=='Cluster colors'
+        canvas_box=page.locator('canvas').bounding_box();legend_box=page.locator('#legend-panel').bounding_box()
+        assert legend_box['x']>=canvas_box['x']+canvas_box['width']
+        details_height=page.locator('#details').bounding_box()['height']
+        coordinates=page.evaluate('clusterEvidence.coordinates()')
+        page.locator('#legend-title').click();assert page.locator('#legend').is_hidden()
+        assert page.locator('#details').bounding_box()['height']>details_height
+        assert page.evaluate('clusterEvidence.coordinates()')==coordinates
+        page.locator('#legend-title').click();assert page.locator('#legend').is_visible()
         assert page.locator('#support-control').is_hidden()
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==5
         assert page.evaluate('clusterEvidence.getVisible().edges.length')==3
@@ -130,7 +143,9 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         # Stop layout movement for deterministic physical hover and drag.
         page.locator('#display-options > summary').click()
         page.locator('#identity').fill('100')
+        page.locator('#network-details-summary').click()
         assert 'Balanced display' in page.locator('#network-notice').inner_text()
+        page.locator('#network-details-summary').click()
         assert page.evaluate('clusterEvidence.getRendered().edges.length')==0
         assert page.evaluate('clusterEvidence.getRendered().nodes.length')==5
         point=page.evaluate('clusterEvidence.point("a")');box=page.locator('canvas').bounding_box()
@@ -141,7 +156,8 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         page.locator('#rows tr[data-node="a"]').click()
         assert '3' in page.locator('#details').inner_text()
         assert 'Cluster notes' in page.locator('#details').inner_text()
-        assert '0 direct matches plotted; 0 highlighted' in page.locator('#details').inner_text()
+        assert 'Sequence connections' not in page.locator('#details').inner_text()
+        assert 'direct matches plotted' not in page.locator('#details').inner_text()
         page.locator('#rows tr[data-node="b"]').click()
         facts=page.locator('#details').inner_text()
         assert 'LysM' in facts and 'SLH' not in facts  # own evidence, not inherited family domains
@@ -169,6 +185,7 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         preview(out.parent/'clustering')
         assert llm.main(['--input',str(out.parent/'cluster_csvs'),'--output',str(out),'--report-only'])==0
         page.goto(out.with_name(out.stem+'_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
+        page.locator('#network-details-summary').click()
         assert 'Partial exported network' in page.locator('#count').inner_text()
         assert 'Partial similarity data' in page.locator('#network-notice').inner_text()
         assert 'Full SQLite similarity graph is missing' in page.locator('#layout-note').inner_text()
@@ -183,7 +200,10 @@ def test_sequence_browser_color_cluster_filter_hover_and_downloads(tmp_path,monk
         assert llm.main(['--input',str(large/'cluster_csvs'),'--output',str(large/'summary.csv'),'--report-only'])==0
         page.goto((large/'summary_sequences.html').as_uri());page.wait_for_function('window.clusterEvidence && clusterEvidence.isSettled()');page.locator('#status').select_option('all')
         assert page.evaluate('clusterEvidence.getVisible().nodes.length')==205
+        assert 'similarity unavailable' in page.locator('#network-details-summary').inner_text()
+        page.locator('#network-details-summary').click()
         assert 'No sequence-match data loaded' in page.locator('#network-notice').inner_text()
+        page.locator('#network-details-summary').click()
         assert page.locator('#rows tr').count()==200
         page.locator('#table-next').click();assert page.locator('#rows tr').count()==5
         page.locator('#table-prev').click();assert page.locator('#rows tr').count()==200

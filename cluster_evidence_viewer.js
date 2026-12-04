@@ -27,8 +27,6 @@
     data.edges=data.edges.map(e=>({...e,mean_identity:e.identity_percent,protein_pairs:1}));
   }
   const byId=new Map(data.nodes.map(n=>[nodeId(n),n]));
-  const clusterSizes=new Map();let shownDegree=new Map(),plottedDegree=new Map(),shownClusterSizes=new Map();
-  for(const n of data.nodes)clusterSizes.set(n.cluster,(clusterSizes.get(n.cluster)||0)+1);
   let visible=[],edges=[],renderedEdges=[],highlightedIds=new Set(),highlightedEdges=new Set(),camera={x:0,y:0,scale:1},selected=null,drag=null,ticks=0,sortKey='n_proteins',ascending=false;
   let width=800,height=610,resizeTimer,layoutEpoch=0,tablePage=0,updateTimer,layoutSettled=false,drawPending=false;
   const pageSize=200;
@@ -44,8 +42,7 @@
     const structurePanel=()=>`<h3>Experimental structure evidence</h3><p class="mini">${sequenceMode?esc(n.structure_lookup_status.join(', ')):`Assessed: ${n.structure_assessed_proteins}/${n.n_proteins}; identical-sequence matches: ${n.structure_identical_proteins}; templates/partial matches: ${n.structure_template_proteins}; lookup errors: ${n.structure_error_proteins}`}</p><ul class="domain-list">${(n.structure_matches||[]).map(r=>`<li><a href="https://www.rcsb.org/structure/${encodeURIComponent(r.pdb_id)}" target="_blank" rel="noopener noreferrer">${esc(r.pdb_id)}</a> ${esc(r.match_type.replaceAll('_',' '))}; identity ${Math.round(Number(r.sequence_identity)*100)}%, query coverage ${Math.round(Number(r.query_coverage)*100)}%</li>`).join('')}</ul>`;
     const domains=ds.length?'<ul class="domain-list">'+ds.map(d=>`<li>${esc(d.name)} <span class="muted">${d.proteins}/${n.n_proteins} (${Math.round(d.fraction*100)}%)</span></li>`).join('')+'</ul>':'<p class="muted">None'+(compact?' at the prevalence threshold':' detected')+'</p>';
     if(sequenceMode){
-      const matches=compact?'':`<h3>Sequence connections</h3><p class="mini">${data.similarity.available?`${plottedDegree.get(n.protein_id)||0} direct matches plotted; ${shownDegree.get(n.protein_id)||0} highlighted. ${shownClusterSizes.get(n.cluster)||0}/${clusterSizes.get(n.cluster)||0} family members highlighted. ${data.similarity.display_mode==='balanced'?'This is a sparse overview; additional pairwise matches are in the similarity CSV.':'Shared cluster membership can be indirect.'}${data.similarity.truncated?' Additional matches may be outside the HTML edge limit.':''}${data.similarity.source_scope==='exported_preview'?' Only a partial saved network was recovered.':''}`:'Similarity data unavailable. The cluster label comes from saved membership; no alignment lines can be drawn.'}</p>`;
-      return `<h2>${esc(n.protein_id)}</h2><span class="badge">${esc(n.cluster)}</span>${matches}${triage(n,compact)}<h3>Top NR product</h3><p>${esc(n.top_nr_product)}</p>${compact?'':`<p class="mini">NR hit organism: ${esc(n.top_nr_taxon)}</p><p class="mini">Cluster prediction: ${esc(n.predicted_gene||'not inferred')} — ${esc(n.predicted_product||'not inferred')}</p>`}<dl class="facts"><dt>Surface-domain</dt><dd>${n.surface_domain}</dd><dt>Heme-protein (motif screen)</dt><dd>${esc(n.heme_protein)}</dd><dt># hemes: motif estimate</dt><dd>${fmt(n.heme_motif_count)}</dd><dt>Heme + surface, same protein</dt><dd>${n.heme_surface_same_protein===null?'Unavailable':n.heme_surface_same_protein?'Yes':'No'}</dd><dt>G5 / adhesive context</dt><dd>${n.g5_context?'Yes':'No'}</dd><dt>Sortase machinery</dt><dd>${n.sortase_machinery?'Yes':'No'}</dd></dl><h3>Protein domains</h3>${domains}<p class="mini">Cluster disposition: ${esc(disposition[n.candidate_status])}</p>${compact?'':structurePanel()}<div class="notes"><b>Cluster notes</b><p>${esc((compact&&n.notes.length>100?n.notes.slice(0,100)+'… (click for full notes)':n.notes)||'None')}</p></div>`;
+      return `<h2>${esc(n.protein_id)}</h2><span class="badge">${esc(n.cluster)}</span>${triage(n,compact)}<h3>Top NR product</h3><p>${esc(n.top_nr_product)}</p>${compact?'':`<p class="mini">NR hit organism: ${esc(n.top_nr_taxon)}</p><p class="mini">Cluster prediction: ${esc(n.predicted_gene||'not inferred')} — ${esc(n.predicted_product||'not inferred')}</p>`}<dl class="facts"><dt>Surface-domain</dt><dd>${n.surface_domain}</dd><dt>Heme-protein (motif screen)</dt><dd>${esc(n.heme_protein)}</dd><dt># hemes: motif estimate</dt><dd>${fmt(n.heme_motif_count)}</dd><dt>Heme + surface, same protein</dt><dd>${n.heme_surface_same_protein===null?'Unavailable':n.heme_surface_same_protein?'Yes':'No'}</dd><dt>G5 / adhesive context</dt><dd>${n.g5_context?'Yes':'No'}</dd><dt>Sortase machinery</dt><dd>${n.sortase_machinery?'Yes':'No'}</dd></dl><h3>Protein domains</h3>${domains}<p class="mini">Cluster disposition: ${esc(disposition[n.candidate_status])}</p>${compact?'':structurePanel()}<div class="notes"><b>Cluster notes</b><p>${esc((compact&&n.notes.length>100?n.notes.slice(0,100)+'… (click for full notes)':n.notes)||'None')}</p></div>`;
     }
     return `<h2>${esc(n.cluster)}</h2>${representativeMode?`<p class="mini">Representative: ${esc(n.representative_protein)} (${n.representative_length} aa)</p>`:''}<strong>${esc(n.predicted_product||'Prediction unavailable')}</strong><p class="mini">${esc(n.predicted_gene||'Gene unavailable')} · ${n.n_proteins} proteins</p><span class="badge">${esc(n.annotation_group)}</span>${triage(n,compact)}<dl class="facts"><dt>Surface-domain</dt><dd>${n.surface_domain} (${count(n.surface_proteins,n.n_proteins)})</dd><dt>Heme-protein (motif screen)</dt><dd>${esc(n.heme_protein)}${n.heme_proteins===null?'':` (${count(n.heme_proteins,n.n_proteins)})`}</dd><dt># hemes: motif estimate</dt><dd>${range(n)}${n.heme_motifs_median===null?'':' median; range'}</dd><dt>Heme + surface, same protein</dt><dd>${count(n.heme_surface_same_protein,n.n_proteins)}</dd><dt>G5 / adhesive context</dt><dd>${count(n.g5_context_proteins,n.n_proteins)}</dd><dt>Sortase machinery</dt><dd>${count(n.sortase_machinery_proteins,n.n_proteins)}</dd></dl><h3>${compact?'Prevalent':'All detected'} domains</h3>${domains}<p class="mini"><b>${esc(disposition[n.candidate_status])}</b></p>${compact?'':`<p class="mini">${esc(n.status_reason)}</p><details><summary>Observed NR labels and rule support</summary><ul>${n.product_counts.slice(0,30).map(p=>`<li>${esc(p.label)}: ${p.proteins}/${n.n_proteins}</li>`).join('')}</ul><p class="mini">Uninformative NR labels: ${n.uninformative_nr_proteins}/${n.n_proteins}. Rule-support counts: ${esc(JSON.stringify(n.category_counts))}. Concordant product + domain counts: ${esc(JSON.stringify(n.concordant_counts))}.</p></details>`}${compact?'':structurePanel()}<div class="notes"><b>Other notes</b><p>${esc((compact&&n.notes.length>100?n.notes.slice(0,100)+'… (click for full notes)':n.notes)||'None')}</p></div>`;
   }
@@ -74,6 +71,7 @@
   }
   function networkNotice(){
     const notice=$('network-notice'),partial=data.similarity.source_scope==='exported_preview';
+    $('network-details-summary').textContent=!data.similarity.available?'Network details — similarity unavailable':partial?'Network details — partial data':'Network details';
     notice.classList.toggle('warning',!data.similarity.available||partial||!!data.similarity.truncated||(!edges.length&&visible.length>1));
     if(!data.similarity.available){notice.textContent='No sequence-match data loaded. Dots show saved cluster membership only; no similarity lines can be drawn. Refresh with the completed clustering folder, or rebuild its missing work data.';return;}
     if(sequenceMode&&data.similarity.display_mode==='balanced'){
@@ -94,7 +92,6 @@
     renderedEdges=data.edges.filter(e=>e.mean_identity>=identity&&e.protein_pairs>=support);
     edges=renderedEdges.filter(e=>ids.has(e.source)||ids.has(e.target));
     highlightedIds=ids;highlightedEdges=new Set(edges);
-    shownDegree=new Map();plottedDegree=new Map();for(const e of renderedEdges)for(const id of [e.source,e.target])plottedDegree.set(id,(plottedDegree.get(id)||0)+1);shownClusterSizes=new Map();for(const n of visible)shownClusterSizes.set(n.cluster,(shownClusterSizes.get(n.cluster)||0)+1);for(const e of edges)for(const id of [e.source,e.target])shownDegree.set(id,(shownDegree.get(id)||0)+1);
     networkNotice();groupSummary();$('tooltip').style.display='none';
     $('count').textContent=sequenceMode?`${data.nodes.length.toLocaleString()} sequence dots · ${renderedEdges.length.toLocaleString()} lines plotted · ${visible.length.toLocaleString()} proteins highlighted in ${new Set(visible.map(n=>n.cluster)).size} families.`:`${data.nodes.length.toLocaleString()} families · ${renderedEdges.length.toLocaleString()} lines plotted · ${visible.length.toLocaleString()} families highlighted. All proteins remain visible; evidence selections only change highlighting.`;
     if(data.similarity.truncated)$('count').textContent+=' Explicit export limit: '+data.edges.length.toLocaleString()+' of '+data.similarity.total_edges.toLocaleString()+' saved lines loaded.';
@@ -102,6 +99,7 @@
     const cats=new Map();for(const n of visible){const key=$('color').value==='screening'?n.screening_label:$('color').value==='cluster'?n.cluster:$('color').value==='function'?n.annotation_group:(n.predicted_product||'Unavailable');if(!cats.has(key))cats.set(key,n);}
     $('legend').innerHTML=[...cats].slice(0,24).map(([k,n])=>`<span><i class="swatch" style="background:${color(n)}"></i>${esc(k)}</span>`).join('')+(cats.size>24?`<span>+ ${cats.size-24} labels; click a cluster for its annotation</span>`:'');
     if(visible.length&&visible.length!==data.nodes.length)$('legend').innerHTML+='<span><i class="swatch" style="background:transparent;border:2px solid #d87912"></i>Outlined dots match selections; others remain as context</span>';
+    $('legend-title').textContent=$('color').value==='cluster'?'Cluster colors':'Color legend';
     tablePage=0;renderTable();draw();
     if(selected)$('details').innerHTML=details(selected);
   }
@@ -190,7 +188,7 @@
   const nav=document.createElement('a');nav.textContent=representativeMode?'Detailed family overview':sequenceMode?'Family overview':'Sequence view (colored by cluster)';nav.href=representativeMode||sequenceMode?data.family_report:data.sequence_report;$('report-links').append(nav);
   if(sequenceMode){
     $('search-label').textContent='Highlight protein, cluster or domain';document.title='EET protein sequences — MCL clusters';$('report-title').textContent='EET protein sequences';
-    $('report-description').textContent='One dot per protein sequence. Color = MCL cluster. Every sequence from the selected prediction clusters is retained, including singletons.';
+    $('report-description').textContent='One dot per protein · Color: MCL cluster.';
     canvas.setAttribute('aria-label','Protein sequence similarity network');
     const o=document.createElement('option');o.value='cluster';o.textContent='MCL cluster';$('color').prepend(o);$('color').value='cluster';
     $('support-control').hidden=true;$('support').value=1;
@@ -198,13 +196,13 @@
   }
   if(representativeMode){
     document.title='EET family representative search';$('report-title').textContent='Family representative similarity network';
-    $('report-description').textContent=`One dot per ${data.cluster_method==='mmseqs'?'new MMseqs2':'existing MCL'} family, searched independently using one representative. All families are shown initially; screening filters remain available.`;
+    $('report-description').textContent=`One representative per ${data.cluster_method==='mmseqs'?'MMseqs2':'MCL'} family.`;
     $('cluster-filter').closest('label').firstChild.textContent='Family';
     $('support-control').hidden=true;$('support').value=defaultSupport;
   }
   $('table-prev').addEventListener('click',()=>{tablePage--;renderTable();});$('table-next').addEventListener('click',()=>{tablePage++;renderTable();});
   for(const th of document.querySelectorAll('[data-sort]'))th.addEventListener('click',()=>{ascending=sortKey===th.dataset.sort?!ascending:true;sortKey=th.dataset.sort;renderTable();});
-  if(data.annotation_method==='not_inferred'){$('report-description').textContent+=' Cluster gene/product names have not been inferred; per-protein NR annotations remain available.';const option=$('color').querySelector('option[value="annotation"]');if(option)option.disabled=true;}
+  if(data.annotation_method==='not_inferred'){const option=$('color').querySelector('option[value="annotation"]');if(option)option.disabled=true;}
   $('identity').min=data.similarity.min_identity??0;$('identity').value=data.similarity.min_identity??0;
   $('layout-note').textContent=sequenceMode?(data.similarity.available?'Links are retained DIAMOND protein-pair alignments. Line width increases with amino-acid identity. Components use the exported edges; positions are schematic, not ANI distances. Force relaxation is disabled above 10,000 visible sequences.':data.similarity.reason):data.similarity.available?'Links summarize retained DIAMOND protein pairs. Line width = pair count (log scale); spring length uses mean identity. Positions are schematic, with no calibrated distance or ANI axes. All retained links, including single-pair links, are shown by default.':'Sequence similarity unavailable. Dots are an inventory layout only; no similarity is inferred from annotations.';
   if(representativeMode)$('layout-note').textContent='Independent MMseqs2 representative alignments. Line width increases with reported identity. Positions are schematic, not a calibrated distance scale. Short local alignments can join families sharing only a domain.';
