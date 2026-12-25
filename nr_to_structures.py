@@ -185,7 +185,7 @@ def parse_hits(path, queries, representatives, args):
     hits = defaultdict(dict)
     with Path(path).open(encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, 1):
-            if not line.strip() or line.startswith("#"):
+            if not line.strip() or (line.startswith("#") and line.split("\t", 1)[0] not in lengths):
                 continue
             row = line.rstrip("\r\n").split("\t")
             if row == FIELDS:
@@ -653,6 +653,9 @@ class Resolver:
 
 
 def run_diamond(args, output, unique):
+    # Follow-up preparation also needs the sequences when --hits skips searching.
+    query_file = output / "queries.unique.faa"
+    fasta_write(query_file, unique)
     if args.hits:
         return args.hits.resolve()
     hits = output / "diamond_hits.tsv"
@@ -662,8 +665,6 @@ def run_diamond(args, output, unique):
         raise ValueError("Provide --db for an NR search, or --hits for an existing 13-column result")
     if shutil.which(args.diamond) is None:
         raise ValueError("DIAMOND executable not found: " + args.diamond)
-    query_file = output / "queries.unique.faa"
-    fasta_write(query_file, unique)
     tmp = hits.with_suffix(".tsv.part")
     command = [args.diamond, "blastp", "--query", str(query_file), "--db", str(args.db),
                "--out", str(tmp), "--threads", str(args.threads), "--sensitive",

@@ -13,4 +13,9 @@ dependencies:
   - pyhmmer>=0.11,<0.13
   - networkx>=3
   - matplotlib>=3.8
+  - requests>=2.31
+  - numpy>=1.24
+  - scipy>=1.10
+  - umap-learn>=0.5.6,<0.7
+  - foldseek
   - pytest>=8

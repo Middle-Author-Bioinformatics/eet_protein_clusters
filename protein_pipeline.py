@@ -242,7 +242,8 @@ def run(args):
               '--db', args.nr_db, '--threads', args.threads, '--evalue', args.nr_evalue,
               '--min-identity', args.nr_min_identity, '--query-cover', args.nr_query_cover,
               '--subject-cover', args.nr_subject_cover, '--max-target-seqs', args.nr_max_target_seqs,
-              '--block-size', args.block_size, *scratch, *(['--hash-db'] if args.hash_nr else [])],
+              '--block-size', args.block_size, *scratch, *(['--hash-db'] if args.hash_nr else []),
+              *(['--structure-hits'] if getattr(args, 'structure_hits', False) else [])],
               annotated, args, manifest)
         domain_args = ['--input', clustering/'clusters', '--output', domains, '--threads', args.threads,
                        '--min-model-coverage', args.min_model_coverage, '--clustering', clustering]
@@ -298,6 +299,7 @@ def main(argv=None):
     p.add_argument('--nr-subject-cover', type=float, default=0, help='Percent')
     p.add_argument('--nr-max-target-seqs', type=int, default=25, help='Reported targets; 0 for all. Best qualifying reported hit is retained')
     p.add_argument('--hash-nr', action='store_true', help='Hash the entire NR database instead of using the default stat fingerprint')
+    p.add_argument('--structure-hits', action='store_true', help='Export subject aliases and reuse the NR search for structure retrieval')
     p.add_argument('--domain-db', choices=['pfam', 'cdd'], default='pfam')
     p.add_argument('--hmm', type=Path, default=Path('/home/ark/databases/HMMs/Pfam-A.hmm'))
     p.add_argument('--cdd', type=Path, default=Path('/home/ark/databases/CDD'))
