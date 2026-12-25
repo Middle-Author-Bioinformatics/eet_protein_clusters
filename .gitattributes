@@ -1,2 +1,5 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
 # PDB ATOM records are fixed-width; blank trailing charge columns are intentional.
 tests/fixtures/*.pdb whitespace=-blank-at-eol
