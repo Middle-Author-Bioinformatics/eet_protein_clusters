@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protein annotations and structures</title>
+<style>
+:root{color-scheme:light;--ink:#172b3a;--blue:#126a80;--line:#dce5e9;--muted:#536875}
+*{box-sizing:border-box}body{margin:0;background:#f4f7f8;color:var(--ink);font:14px/1.5 system-ui,sans-serif}
+header{background:#12384b;color:white;padding:18px 24px}h1{font-size:23px;margin:0}header p{margin:6px 0 0;max-width:1100px;color:#d4e6ed}
+main{padding:18px 24px}.cards{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:16px}.card{background:white;border:1px solid var(--line);border-radius:8px;padding:10px 18px;min-width:145px}.card strong{display:block;font-size:23px}.muted{color:var(--muted)}
+.toolbar{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin:14px 0}input,select,button{font:inherit;border:1px solid #beced5;border-radius:5px;padding:8px;background:white;color:var(--ink)}input{min-width:260px;flex:1}select{max-width:280px}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}a{color:var(--blue)}
+.tablebox{background:white;border:1px solid var(--line);border-radius:7px;overflow:auto;max-height:62vh}table{border-collapse:collapse;width:100%;font-size:13px}th,td{text-align:left;padding:9px 10px;border-bottom:1px solid #e6ecef;vertical-align:top}th{position:sticky;top:0;background:#eaf1f4;z-index:1;white-space:nowrap}td:first-child{min-width:260px;max-width:380px;overflow-wrap:anywhere}td{min-width:100px;max-width:320px}tr:hover{background:#eef6f8}tr{cursor:pointer}.small{font-size:12px}#detail{background:white;border:1px solid var(--line);border-radius:8px;margin-top:16px;padding:16px;overflow-wrap:anywhere}#detail h2{font-size:18px;margin:0 0 12px}.detailgrid{display:grid;grid-template-columns:190px 1fr;gap:7px 16px}.key{color:var(--muted)}pre{white-space:pre-wrap;max-height:400px;overflow:auto;background:#f3f6f7;padding:10px}label{color:var(--muted)}.pager{display:flex;gap:10px;align-items:center;margin-top:12px}.foot{margin-top:16px;max-width:1100px}
+@media(max-width:700px){main,header{padding:14px}.detailgrid{grid-template-columns:1fr}.key{margin-top:7px}input{min-width:200px}h1{font-size:20px}}
+</style>
+</head>
+<body>
+<header><h1>Protein annotations and structures</h1><p id="note"></p></header>
+<main>
+<div class="cards" id="cards"></div>
+<div class="toolbar">
+<input id="search" type="search" placeholder="Search protein ID, gene, product, taxon or domain" aria-label="Search annotations">
+<select id="kind" aria-label="Structure status"><option value="">All structure statuses</option></select>
+<select id="family" aria-label="Sequence family"><option value="">All sequence families</option></select>
+<select id="cluster" aria-label="Structural cluster"><option value="">All structural clusters</option></select>
+<button id="download">Export filtered TSV</button>
+</div>
+<div class="muted small" id="count"></div>
+<div class="tablebox"><table><thead><tr id="head"></tr></thead><tbody id="body"></tbody></table></div>
+<div class="pager"><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></div>
+<section id="detail"><span class="muted">Select a protein to see its annotations, structure source and original family evidence.</span></section>
+<p class="foot muted small">Sequence families retain the original MCL labels. Structural clusters compare the available coordinate models; a homolog template is not a prediction of the query sequence. Family predictions are inherited annotations, and shared structure does not establish a shared function. Heme motif counts are sequence evidence, not measurements of heme occupancy. Mean pLDDT is shown only for predicted structures. Structure links require the model folders beside this report.</p>
+</main>
+<script id="structure-report-data" type="application/json">__REPORT_JSON__</script>
+<script>
+"use strict";
+const data=JSON.parse(document.getElementById("structure-report-data").textContent);
+const rows=data.rows, families=new Map(data.annotations.clusters.map(x=>[x.cluster,x]));
+const originalNodes=new Map(data.annotations.nodes.map(x=>[x.protein_id,x]));
+const fields=[
+["protein_id","Protein"],["sequence_cluster","Sequence family"],["structure_cluster","Structural cluster"],
+["model_kind","Structure status"],["family_predicted_gene","Family gene"],
+["family_predicted_product","Family product"],["top_nr_product","Sequence NR product"],
+["top_nr_taxon","NR taxon"],["domains","Domains"],["heme_motif_count","Heme motifs"],["mean_plddt","Mean pLDDT"]];
+const labels={retrieved_exact:"Retrieved exact match",retrieved_homolog_or_partial:"Retrieved homolog / partial",ESMFold_query_prediction:"ESMFold query model",no_structure:"No structure",structure_file_listed:"Structure file listed",no_listed_structure:"No structure file listed"};
+const $=id=>document.getElementById(id);let filtered=rows,page=0;const pageSize=100;
+$("note").textContent=data.note;
+function show(value){if(value===null||value===undefined||value==="")return "—";return typeof value==="object"?JSON.stringify(value):String(value)}
+function add(parent,tag,text,cls){const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;parent.appendChild(node);return node}
+for(const [key,label]of fields)add($("head"),"th",label);
+for(const [label,value]of [["Proteins",rows.length],["With coordinate file / listed file",rows.filter(r=>r.model_file).length],["Without structure file",rows.filter(r=>!r.model_file).length],["Sequence families",new Set(rows.map(r=>r.sequence_cluster).filter(Boolean)).size],["Structural clusters",new Set(rows.map(r=>r.structure_cluster).filter(Boolean)).size]]){let card=add($("cards"),"div","","card");add(card,"strong",value.toLocaleString());add(card,"span",label,"muted")}
+function options(id,key){const counts=new Map();for(const r of rows){let v=r[key];if(v)counts.set(v,(counts.get(v)||0)+1)}for(const [value,n]of [...counts].sort((a,b)=>a[0].localeCompare(b[0]))){const o=add($(id),"option",`${labels[value]||value} (${n})`);o.value=value}}
+options("kind","model_kind");options("family","sequence_cluster");options("cluster","structure_cluster");
+const searchable=rows.map(r=>Object.values(r).map(show).join(" ").toLowerCase());
+function filter(){const q=$("search").value.trim().toLowerCase(),kind=$("kind").value,family=$("family").value,cluster=$("cluster").value;filtered=rows.filter((r,i)=>(!q||searchable[i].includes(q))&&(!kind||r.model_kind===kind)&&(!family||r.sequence_cluster===family)&&(!cluster||r.structure_cluster===cluster));page=0;render()}
+function render(){const body=$("body");body.replaceChildren();let batch=filtered.slice(page*pageSize,(page+1)*pageSize);for(const r of batch){const tr=document.createElement("tr");tr.tabIndex=0;for(const [key]of fields)add(tr,"td",key==="model_kind"?(labels[r[key]]||show(r[key])):show(r[key]));tr.addEventListener("click",()=>detail(r));tr.addEventListener("keydown",e=>{if(e.key==="Enter")detail(r)});body.appendChild(tr)}$("count").textContent=`${filtered.length.toLocaleString()} of ${rows.length.toLocaleString()} proteins · select a row for details`;$("page").textContent=`Page ${page+1} of ${Math.max(1,Math.ceil(filtered.length/pageSize))}`;$("prev").disabled=page===0;$("next").disabled=(page+1)*pageSize>=filtered.length}
+function link(parent,path,label){if(!path||/^\s*(javascript|data|https?):/i.test(path))return;const a=add(parent,"a",label);a.href=path;a.target="_blank";a.rel="noopener"}
+function detail(r){const box=$("detail");box.replaceChildren();add(box,"h2",r.protein_id);const grid=add(box,"div","","detailgrid");const detailFields=[
+["Sequence family",r.sequence_cluster],["Structural cluster",r.structure_cluster],["Structure status",labels[r.model_kind]||r.model_kind],
+["Structure source",r.source],["Structure identifier",r.structure_id],["UniProt",r.uniprot_id],["Selected author chain",r.chain],
+["Query length",r.query_length],["Coordinate residues",r.coordinate_residues],["Coordinate identity (%)",r.structure_identity],
+["Query coverage (%)",r.structure_query_coverage],["Chain coverage (%)",r.structure_chain_coverage],["Mean pLDDT",r.mean_plddt],
+["Fraction pLDDT ≥70",r.fraction_plddt_ge70],["Resolution (Å)",r.resolution],["Model identifier",r.model_id],
+["Retrieval status",r.retrieval_status],["Cluster status",r.cluster_status],["Protein NR product",r.top_nr_product],["NR taxon",r.top_nr_taxon],
+["Domains",r.domains],["Surface domain",r.surface_domain],["Heme motifs",r.heme_motif_count],["G5 context",r.g5_context],
+["Sortase machinery",r.sortase_machinery],["Inherited family gene",r.family_predicted_gene],["Inherited family product",r.family_predicted_product],
+["Family annotation group",r.family_annotation_group],["Family candidate status",r.family_candidate_status],["Family screening decision",r.family_screening_decision],
+["Family decision reason",r.family_decision_reason],["Family notes",r.family_notes],["Preparation error",r.template_error]];
+for(const [key,value]of detailFields){if(value===undefined||value==="")continue;add(grid,"div",key,"key");add(grid,"div",show(value))}
+if(r.model_file){add(grid,"div","Coordinate file","key");const cell=add(grid,"div","");link(cell,r.model_file,r.model_file)}
+if(r.original_structure_file){add(grid,"div","Original downloaded structure","key");const cell=add(grid,"div","");link(cell,r.original_structure_file,r.original_structure_file)}
+const raw=add(box,"details","");add(raw,"summary","Original annotation records");add(raw,"pre",JSON.stringify({sequence:originalNodes.get(r.protein_id),family:families.get(r.sequence_cluster)},null,2))}
+for(const id of ["kind","family","cluster"])$(id).addEventListener("change",filter);$("search").addEventListener("input",filter);
+$("prev").addEventListener("click",()=>{page--;render()});$("next").addEventListener("click",()=>{page++;render()});
+$("download").addEventListener("click",()=>{const keys=[...new Set(filtered.flatMap(r=>Object.keys(r)))];const cell=v=>{let s=v===undefined||v===null?"":typeof v==="object"?JSON.stringify(v):String(v);return /[\t\n\r"]/.test(s)?'"'+s.replaceAll('"','""')+'"':s};let text=[keys.join("\t"),...filtered.map(r=>keys.map(k=>cell(r[k])).join("\t"))].join("\n")+"\n";const url=URL.createObjectURL(new Blob([text],{type:"text/tab-separated-values;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="filtered_protein_annotations.tsv";a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)});
+render();
+</script>
+</body>
+</html>

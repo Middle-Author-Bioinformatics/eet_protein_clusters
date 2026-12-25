@@ -1,0 +1,13 @@
+{
+  "functional_tests": "9 passed, including real Foldseek structural clustering and experimental-versus-predicted confidence filtering",
+  "foldseek_version_tested": "da3e12287c662f91caa07313f83f6731b7ced430",
+  "annotation_export": {
+    "proteins": 4984,
+    "sequence_families": 512,
+    "selected_structure_files_listed": 2409,
+    "proteins_without_listed_file": 2575
+  },
+  "html_checks": "JavaScript syntax and DOM execution; exact ID search, annotation details, file links, missing-structure filter and pagination passed",
+  "esmfold_inference": "Runner tested with a stub; pretrained weights and user sequences were not run here",
+  "script_sha256": "1808e015ac0b4ddc40e5819a1ee77351ea88af80c4f0b21ad1f2731bfeeb2669"
+}

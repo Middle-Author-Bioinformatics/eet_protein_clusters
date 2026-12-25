@@ -1,0 +1,8 @@
+name: structure-tools
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - biopython>=1.81
+  - foldseek
