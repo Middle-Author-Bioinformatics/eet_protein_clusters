@@ -154,7 +154,7 @@ def generate(output, manifest=None):
     tabs = {
         'sequences': 'sequence/cluster_report_sequences.html',
         'families': 'sequence/cluster_report.html',
-        'domains': 'sequence/domains/domain_network.html',
+        'domains': 'sequence/domains/all_domains_network.html',
         'profiles': 'sequence/index.html',
     }
     if tabs['domains'] not in documents:

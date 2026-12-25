@@ -96,6 +96,7 @@ def test_real_pipeline_reuses_nr_and_keeps_every_protein_and_original_products(t
     assert nr['search_definition']['outfmt'][-1] == 'sallseqid'
     data = payload((output / 'index.html').read_text(), 'pipeline-data')
     assert set(data['tabs']) == {'sequences', 'families', 'domains', 'profiles', 'structures'}
+    assert data['documents'][data['tabs']['domains']]['data']['kind'] == 'domains'
     assert set(data['templates']) == {'evidence', 'network', 'atlas'}
     doc = data['documents'][data['tabs']['sequences']]
     node = next(n for n in doc['data']['nodes'] if n['protein_id'] == '#ubiq')
@@ -166,7 +167,7 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
     if not executable:
         if os.environ.get('REQUIRE_BROWSER_TESTS'): pytest.fail('EET_BROWSER_EXECUTABLE is required')
         pytest.skip('Set EET_BROWSER_EXECUTABLE for actual browser interaction tests')
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import sync_playwright, expect
     output, _ = run_complete(tmp_path, monkeypatch)
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=executable, headless=True, args=['--no-sandbox'])
@@ -181,28 +182,26 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         page.locator('#proteinPicker').fill('#ubiq'); page.locator('#choose').click()
         page.locator('#showSequence').click()
         sequence = page.frame_locator('iframe[data-tab="sequences"]')
-        sequence.locator('#details h2').wait_for()
-        assert sequence.locator('#details h2').inner_text() == '#ubiq'
+        expect(sequence.locator('#details h2')).to_have_text('#ubiq')
         assert 'PDB' in sequence.locator('#details').inner_text()
         sequence.get_by_role('link', name='View 3D').click()
         structure = page.frame_locator('iframe[data-tab="structures"]')
-        structure.locator('#proteinTitle').wait_for()
-        assert structure.locator('#proteinTitle').inner_text() == '#ubiq'
+        expect(structure.locator('#proteinTitle')).to_have_text('#ubiq')
         assert '76 residues' in structure.locator('#viewerLabel').inner_text()
         structure.locator('#aliases').select_option('duplicate')
         page.wait_for_function('eetReport.selected()==="duplicate"')
         page.locator('#showProfile').click()
         profile = page.frame_locator('iframe[data-tab="profiles"]')
-        assert profile.get_by_role('link', name='Uncalibrated family HMM', exact=True).count() == 1
+        expect(profile.get_by_role('link', name='Uncalibrated family HMM', exact=True)).to_have_count(1)
         page.locator('[data-tab="domains"][role="tab"]').click()
         domain = page.frame_locator('iframe[data-tab="domains"]')
         domain.locator('#protein-cluster').wait_for()
-        assert domain.locator('#protein-cluster').input_value() == followup.read_tsv(output / 'protein_results.tsv')[0]['sequence_cluster']
+        expect(domain.locator('#protein-cluster')).to_have_value(followup.read_tsv(output / 'protein_results.tsv')[0]['sequence_cluster'])
         page.locator('[data-tab="overview"][role="tab"]').click()
         page.locator('#tableSearch').fill('no_model')
         assert page.locator('#rows tr').count() == 1
         page.locator('#rows tr').click(); page.locator('#showStructure').click()
-        assert structure.locator('#proteinTitle').inner_text() == 'no_model'
+        expect(structure.locator('#proteinTitle')).to_have_text('no_model')
         assert structure.locator('#emptyViewer').is_visible()
         assert errors == []
         browser.close()
