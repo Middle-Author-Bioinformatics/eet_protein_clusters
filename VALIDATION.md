@@ -1,5 +1,27 @@
 # Validation
 
+## Consolidated sequence/structure pipeline (version 2.0.0)
+
+Local checks: **275 passed, 9 optional checks skipped** with real DIAMOND,
+MCL/mcxload, MAFFT, FastTree, PyHMMER, Foldseek and UMAP available. Browser and
+MMseqs-specific checks require their separate executables; browser checks are
+also configured in GitHub Actions. The local sandbox blocks browser sockets.
+
+The new small-data integration uses public 1UBQ/1CRN protein coordinates, two
+synthetic ubiquitin sequence variants, an exact duplicate and a domain-negative
+record. The remote-coordinate cache is preseeded for an offline test, while
+all searches, alignments, chain validation, domain calls, HMMs, trees and
+structural comparisons use the real tools. Checks assert three sequence
+families, two coordinate models/structural groups, all six original IDs, three
+exact matches, two homolog matches and one unresolved record. Resume preserves
+the built family HMM and reuses the NR and atlas searches. Alias export, unusual
+IDs, an empty structure inventory and component-based UMAP are checked too.
+
+The consolidated browser regression checks navigation, cross-view selection,
+shared-model aliases, domain highlighting and family-profile links from a copy
+of the HTML without its result folders. JavaScript syntax checks pass. The full
+4,984-protein dataset and actual ESMFold inference were not run for this change.
+
 ## Native collection output (version 1.2.0)
 
 The current suite reports **21 passed, 2 skipped** on the same Linux/Python 3.12

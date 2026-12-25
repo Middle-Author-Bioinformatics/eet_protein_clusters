@@ -277,8 +277,13 @@ def prepare(args):
               "results_sha256": file_hash(source / "results.tsv"),
               "query_sequences_sha256": file_hash(sequence_file),
               "predict_nonexact": bool(args.predict_nonexact)}
-    if previous.exists() and read_json(previous) != config:
-        raise ValueError("This output belongs to different inputs/options; choose a new output directory")
+    if previous.exists():
+        recorded = read_json(previous)
+        stable = ("retrieval_directory", "query_sequences_sha256", "predict_nonexact")
+        if any(recorded.get(key) != config.get(key) for key in stable):
+            raise ValueError("This output belongs to different inputs/options; choose a new output directory")
+        # Refreshed labels/retrieval results can safely reuse predictions: jobs
+        # are keyed by the unchanged sequence, and every coordinate is checked.
     write_json(previous, config)
     write_json(output / "annotations_original.json", data)
     write_json(output / "retrieval_results_original.json", results)
@@ -522,7 +527,18 @@ def cluster(args):
         row["cluster_status"] = "pending"
         units[row["model_id"]] = root / row["model_file"]
     if not units:
-        raise ValueError("No structures eligible for clustering")
+        write_tsv(root / "structure_clusters.tsv", rows)
+        write_tsv(root / "model_clusters.tsv", [], ["model_id", "structure_cluster", "representative_model", "file"])
+        write_tsv(root / "cluster_summary.tsv", [], ["structure_cluster", "representative_model", "proteins", "unique_models"])
+        write_json(root / "clustering_summary.json", {
+            "proteins": len(rows), "proteins_with_coordinates": sum(bool(r["model_id"]) for r in rows),
+            "unique_clustered_models": 0, "structure_clusters": 0, "proteins_clustered": 0,
+            "tm_score_threshold_query_normalized": args.tm_score, "bidirectional_coverage": args.coverage,
+            "min_plddt": args.min_plddt, "note": "No eligible coordinate models; Foldseek was not run."})
+        write_report(root / "structure_report.html", rows, read_json(root / "annotations_original.json"),
+                     "No eligible coordinate models. All input records and annotations are retained; inspect retrieval/prediction status.")
+        print("No eligible coordinate models; wrote the complete unclustered protein inventory.")
+        return
     executable = shutil.which(args.foldseek)
     if not executable:
         raise RuntimeError("Foldseek is not on PATH; activate structure-tools or pass --foldseek /path/to/foldseek")

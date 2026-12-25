@@ -26,6 +26,7 @@ import tempfile
 TOOL = 'annotate_clusters_nr'
 VERSION = '1.0.0'
 FIELDS = 'qseqid sseqid pident length qstart qend sstart send evalue bitscore qlen slen stitle'.split()
+STRUCTURE_FIELDS = 'qseqid sseqid sallseqid pident length qlen slen qstart qend sstart send evalue bitscore'.split()
 LOG = logging.getLogger(TOOL)
 SUFFIXES = ('.faa', '.fa', '.fasta', '.faa.gz', '.fa.gz', '.fasta.gz')
 
@@ -116,7 +117,12 @@ def parse_hits(db, path, args):
         for line_no, line in enumerate(source, 1):
             if not line.strip():
                 continue
-            values = line.rstrip('\r\n').split('\t', len(FIELDS) - 1)
+            raw = line.rstrip('\r\n')
+            if getattr(args, 'structure_hits', False):
+                if '\t' not in raw:
+                    raise ValueError(f'{path}:{line_no}: missing NR subject aliases')
+                raw, _ = raw.rsplit('\t', 1)
+            values = raw.split('\t', len(FIELDS) - 1)
             if len(values) != len(FIELDS):
                 raise ValueError(f'{path}:{line_no}: expected {len(FIELDS)} tab-separated columns, including stitle')
             qid, subject, identity, length, qs, qe, ss, se, evalue, bits, qlen, slen, title = values
@@ -152,6 +158,23 @@ def parse_hits(db, path, args):
             reported += 1
     db.commit()
     return reported
+
+
+def export_structure_hits(db, source, destination):
+    """Reuse this NR search, preserving all subject aliases and original IDs."""
+    query_ids = {qid: pid for qid, pid in db.execute('SELECT qid,protein_id FROM queries')}
+    if len(set(query_ids.values())) != len(query_ids):
+        raise ValueError('Structure-hit export needs globally unique protein IDs')
+    temporary = destination.with_suffix(destination.suffix + '.tmp')
+    with source.open() as stream, temporary.open('w') as output:
+        for line in stream:
+            if not line.strip():
+                continue
+            raw, aliases = line.rstrip('\r\n').rsplit('\t', 1)
+            row = dict(zip(FIELDS, raw.split('\t', len(FIELDS)-1)))
+            values = dict(row, qseqid=query_ids[row['qseqid']], sallseqid=aliases or row['sseqid'])
+            output.write('\t'.join(values[field] for field in STRUCTURE_FIELDS) + '\n')
+    temporary.replace(destination)
 
 
 def emit(db, files, output):
@@ -276,11 +299,12 @@ def run(args):
         execute([binary, 'dbinfo', '--db', args.db], work / 'diamond_dbinfo.log', manifest)
         db, counts = prepare(files, work)
         LOG.info('Prepared %d proteins from %d files', sum(counts.values()), len(files))
+        fields = FIELDS + (['sallseqid'] if getattr(args, 'structure_hits', False) else [])
         key = dict(schema=1, input_sha256=manifest['input_sha256'], query_sha256=sha256(work / 'queries.faa'),
                    database=database, diamond_version=version, diamond_executable=str(Path(binary).resolve()),
                    sensitivity=args.sensitivity, threads=args.threads, block_size=args.block_size, evalue=args.evalue,
                    min_identity=args.min_identity, query_cover=args.query_cover, subject_cover=args.subject_cover,
-                   max_target_seqs=args.max_target_seqs, max_hsps=1, outfmt=FIELDS)
+                   max_target_seqs=args.max_target_seqs, max_hsps=1, outfmt=fields)
         signature = hashlib.sha256(json.dumps(key, sort_keys=True).encode()).hexdigest()
         stamp, hits = work / 'diamond.stage.json', work / 'nr_hits.tsv'
         reusable = False
@@ -304,7 +328,7 @@ def run(args):
                     manifest['scratch_directory'] = scratch
                     manifest['free_bytes'] = dict(output=shutil.disk_usage(work).free, scratch=shutil.disk_usage(scratch).free)
                     cmd = [binary, 'blastp', '--query', work / 'queries.faa', '--db', args.db, '--out', partial,
-                           '--outfmt', '6', *FIELDS, '--threads', args.threads, '--evalue', args.evalue,
+                           '--outfmt', '6', *fields, '--threads', args.threads, '--evalue', args.evalue,
                            '--max-target-seqs', args.max_target_seqs, '--max-hsps', '1', '--id', args.min_identity,
                            '--query-cover', args.query_cover, '--subject-cover', args.subject_cover,
                            '--block-size', args.block_size, '--tmpdir', scratch, '--unal', '0']
@@ -325,12 +349,18 @@ def run(args):
             stamp.unlink(missing_ok=True)
             raise ValueError('The DIAMOND database changed during this run; rerun with a stable database')
         manifest['summary'] = emit(db, files, args.output)
+        if getattr(args, 'structure_hits', False):
+            export_structure_hits(db, hits, args.output/'structure_hits.tsv')
+            manifest['structure_hits'] = dict(file='structure_hits.tsv', fields=STRUCTURE_FIELDS,
+                                              sha256=sha256(args.output/'structure_hits.tsv'))
         current = {p.name for p in files}
         for name in set(previous.get('generated_fastas', [])) - current:
             if Path(name).name == name and name.lower().endswith(SUFFIXES):
                 (args.output / name).unlink(missing_ok=True)
         manifest['generated_fastas'] = sorted(current)
         manifest['output_sha256'] = {name: sha256(args.output / name) for name in [*sorted(current), 'annotations.tsv', 'cluster_summary.tsv']}
+        if getattr(args, 'structure_hits', False):
+            manifest['output_sha256']['structure_hits.tsv'] = sha256(args.output/'structure_hits.tsv')
         manifest['status'] = 'complete'
         manifest['completed_utc'] = datetime.now(timezone.utc).isoformat()
         write_json(manifest_path, manifest)
@@ -368,6 +398,7 @@ def main(argv=None):
     parser.add_argument('--diamond', default='diamond', help='DIAMOND executable or its full path')
     parser.add_argument('--db-version', default='', help='Optional NR release/build label, recorded in the manifest/cache key')
     parser.add_argument('--hash-db', action='store_true', help='Hash the entire database for stronger provenance (can be slow for NR)')
+    parser.add_argument('--structure-hits', action='store_true', help='Also export all ranked NR subjects/aliases for nr_to_structures; no second search')
     group = parser.add_mutually_exclusive_group()
     group.add_argument('--resume', action='store_true', help='Reuse a completed search when inputs, database and search settings match')
     group.add_argument('--force', action='store_true', help='Rerun search in an existing output owned by this script')
