@@ -1,10 +1,16 @@
 """Join existing analysis products into one portable report with linked views."""
 from collections import Counter, defaultdict
+import argparse
 import copy
+from datetime import datetime, timezone
+import fcntl
+from html import escape
 from html.parser import HTMLParser
 import json
+import os
 from pathlib import Path
 import re
+import sys
 
 import structure_followup as io
 
@@ -100,7 +106,7 @@ def describe_document(path, root, protein_rows):
     return descriptor
 
 
-def generate(output, manifest=None):
+def generate(output, manifest=None, *, atlas_data=None):
     output = Path(output).resolve()
     manifest = manifest or io.read_json(output / 'pipeline_manifest.json')
     sequence = output / 'sequence'
@@ -124,7 +130,8 @@ def generate(output, manifest=None):
                  'retrieval_status': 'not_assessed', 'structure_cluster': '', 'source': ''}
                 for a in annotations.values()]
     io.write_tsv(output / 'protein_results.tsv', rows)
-    family_summary = io.read_tsv(sequence / 'cluster_summary.tsv')
+    summary_path = sequence / 'cluster_summary.tsv'
+    family_summary = io.read_tsv(summary_path) if summary_path.is_file() else []
     available = [r for r in rows if r.get('model_id')]
     summary = {
         'proteins': len(rows), 'sequence_families': len(original['clusters']),
@@ -135,8 +142,8 @@ def generate(output, manifest=None):
         'retrieved_exact': sum(r.get('model_kind') == 'retrieved_exact' for r in rows),
         'retrieved_homolog_or_partial': sum(r.get('model_kind') == 'retrieved_homolog_or_partial' for r in rows),
         'esmfold_predictions': sum(r.get('source') == 'ESMFold' for r in rows),
-        'hmms_built': sum(r['hmm_status'] == 'built_uncalibrated' for r in family_summary),
-        'trees_inferred': sum(r['tree_status'] == 'fasttree_approximate_ml_unrooted' for r in family_summary),
+        'hmms_built': sum(r.get('hmm_status') == 'built_uncalibrated' for r in family_summary) if family_summary and all('hmm_status' in r for r in family_summary) else None,
+        'trees_inferred': sum(r.get('tree_status') == 'fasttree_approximate_ml_unrooted' for r in family_summary) if family_summary and all('tree_status' in r for r in family_summary) else None,
         'retrieval_status': dict(Counter(r.get('retrieval_status', 'not_assessed') for r in rows)),
         'structure_analysis_complete': atlas_ready,
     }
@@ -159,8 +166,12 @@ def generate(output, manifest=None):
     }
     if tabs['domains'] not in documents:
         tabs['domains'] = 'sequence/domains/index.html'
+    for tab, path in tabs.items():
+        if path not in documents:
+            documents[path] = dict(path=path, kind='html', html='<!doctype html><meta charset="utf-8"><p style="font:16px system-ui;padding:30px">No saved ' + escape(tab) + ' overview was found in these sequence results. Existing files remain in the original results folder.</p>')
     if atlas_ready:
-        doc = describe_document(analysis / 'structure_atlas.html', output, rows)
+        doc = (dict(path='structure_analysis/structure_atlas.html', kind='atlas', data=copy.deepcopy(atlas_data))
+               if atlas_data is not None else describe_document(analysis / 'structure_atlas.html', output, rows))
         # Refresh functional labels from the current sequence report in the
         # embedded atlas without altering its measured scores or coordinates.
         atlas_rows = {r['protein_id']: r for r in doc['data']['proteins']}
@@ -170,10 +181,11 @@ def generate(output, manifest=None):
         doc['data']['families'] = original['clusters']
         documents[doc['path']] = doc
         tabs['structures'] = doc['path']
+    from structure_atlas import atlas_template
     templates = {
         'evidence': (ROOT / 'cluster_evidence_viewer.html').read_text().replace('@@SCRIPT@@', (ROOT / 'cluster_evidence_viewer.js').read_text()),
         'network': (ROOT / 'network_viewer.html').read_text().replace('@@SCRIPT@@', (ROOT / 'network_viewer.js').read_text()),
-        'atlas': (ROOT / 'atlas_template.html').read_text(),
+        'atlas': atlas_template(),
     }
     content = {
         'summary': summary, 'proteins': rows, 'family_summary': family_summary,
@@ -185,3 +197,110 @@ def generate(output, manifest=None):
     template = (ROOT / 'pipeline_viewer.html').read_text()
     io.atomic_text(output / 'index.html', template.replace('__PIPELINE_JSON__', encoded))
     return summary
+
+
+def existing_results(args):
+    """Build a separate report using saved inputs, without rerunning analyses."""
+    from structure_atlas import refresh_data
+    sequence, analysis, output = args.sequence_results.resolve(), args.structure_analysis.resolve(), args.output.resolve()
+    for source in [sequence, analysis]:
+        if not source.is_dir():
+            raise ValueError(f'Result folder not found: {source}')
+        if source == output or source in output.parents or output in source.parents:
+            raise ValueError('Choose a report folder separate from both source result folders')
+    if not (sequence / 'cluster_report_sequences.html').is_file():
+        raise ValueError(f'Missing sequence annotation report in {sequence}')
+    data = refresh_data(analysis, sequence, args.fasta, args.domains)
+    _, annotations = io.read_annotations(sequence / 'cluster_report_sequences.html')
+    if set(annotations) != {r['protein_id'] for r in data['proteins']}:
+        raise ValueError('Sequence and structure results must contain exactly the same original protein IDs')
+    for row in data['proteins']:
+        if row.get('sequence_cluster') != annotations[row['protein_id']]['sequence_cluster']:
+            raise ValueError(f'Sequence-family mismatch for {row["protein_id"]}')
+    sources = {'sequence_results': str(sequence), 'structure_analysis': str(analysis)}
+    owner = output / 'pipeline_manifest.json'
+    if output.exists() and any(output.iterdir()):
+        old = io.read_json(owner) if owner.is_file() else {}
+        if old.get('workflow') != 'eet_consolidated_existing_results' or old.get('sources') != sources:
+            raise ValueError('Choose an empty report folder, or the same report folder for these source results')
+    output.mkdir(parents=True, exist_ok=True)
+    with (output / '.report.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError('Another report build is using this output folder') from exc
+        for name, source in [('sequence', sequence), ('structure_analysis', analysis)]:
+            link = output / name
+            if link.is_symlink():
+                if link.resolve() != source:
+                    raise ValueError(f'Existing download link points to a different result folder: {link}')
+            elif link.exists():
+                raise ValueError(f'Refusing to replace existing files: {link}')
+            else:
+                link.symlink_to(os.path.relpath(source, output), target_is_directory=True)
+        # Rewrite only embedded download paths; the original atlas and results
+        # remain untouched, including its scores, coordinates and UMAP layout.
+        for row in data['proteins']:
+            original = row.get('original_structure_file')
+            if original:
+                row['original_structure_file'] = os.path.relpath((analysis / original).resolve(), output / 'structure_analysis')
+        params = {'imported_results': True}
+        for candidate in [sequence / 'manifest.json', sequence / 'clustering/manifest.json']:
+            if candidate.is_file():
+                saved = io.read_json(candidate).get('parameters', {})
+                for key in ['inflation', 'min_identity', 'min_coverage']:
+                    if key in saved and key not in params:
+                        params[key] = saved[key]
+        workflow_file = analysis / 'workflow.json'
+        retrieval_config = None
+        if workflow_file.is_file():
+            workflow = io.read_json(workflow_file)
+            retrieval_config = Path(workflow['retrieval_directory']) / 'run_config.json'
+            if retrieval_config.is_file():
+                saved = io.read_json(retrieval_config)
+                params.update(structure_identity=saved.get('min_identity'),
+                              structure_query_coverage=saved.get('min_query_cover'),
+                              structure_chain_coverage=saved.get('min_target_cover'))
+        cluster_settings = data['metadata'].get('cluster_settings', {})
+        params.update(tm_score=cluster_settings.get('tm_score_threshold_query_normalized'),
+                      structural_coverage=cluster_settings.get('bidirectional_coverage'))
+        manifest = dict(workflow='eet_consolidated_existing_results', sources=sources,
+                        started_utc=datetime.now(timezone.utc).isoformat(), status='complete',
+                        parameters=params, warnings=[],
+                        stages={stage: dict(status='complete', imported=True) for stage in ['structure_clustering', 'structure_atlas']},
+                        source_sha256={name: io.file_hash(path) for name, path in [
+                            ('sequence_report', sequence / 'cluster_report_sequences.html'),
+                            ('structure_membership', analysis / 'structure_clusters.tsv'),
+                            ('saved_atlas', analysis / 'structure_atlas.html')]},
+                        features=data['metadata']['features'])
+        if not manifest['features']['domain_table']:
+            manifest['warnings'].append('No saved domain-position table was found. Domain names remain available; use --domains to supply domain_hits.tsv or protein_architectures.tsv.')
+        if manifest['features']['proteins_with_query_sequence'] < len(data['proteins']):
+            manifest['warnings'].append('Some query sequences are unavailable; their motif positions and 3D feature projections are not inferred from homolog templates. Supply the original --fasta if needed.')
+        manifest['completed_utc'] = datetime.now(timezone.utc).isoformat()
+        result = generate(output, manifest, atlas_data=data)
+        if result['hmms_built'] is None or result['trees_inferred'] is None:
+            manifest['warnings'].append('HMM/tree completion counts were not recorded in the saved sequence summary; the report displays them as unknown.')
+            generate(output, manifest, atlas_data=data)
+        io.write_json(owner, manifest)
+    return output / 'index.html'
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Combine existing sequence results and a completed structural atlas into one HTML. No searches or predictions are run.')
+    parser.add_argument('--sequence-results', type=Path, required=True)
+    parser.add_argument('--structure-analysis', type=Path, required=True)
+    parser.add_argument('-o', '--output', type=Path, required=True, help='Separate report folder; original source files are retained')
+    parser.add_argument('--domains', type=Path, help='Saved domain hit/architecture table, if outside the sequence-results folder')
+    parser.add_argument('--fasta', type=Path, help='Original query FASTA if the stored retrieval FASTA is unavailable')
+    args = parser.parse_args(argv)
+    try:
+        print(f'Created {existing_results(args)}; no searches, alignments, clustering or predictions were rerun.')
+    except (ValueError, OSError, KeyError, ImportError) as exc:
+        print(f'ERROR: {exc}', file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

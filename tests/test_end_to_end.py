@@ -17,7 +17,7 @@ import nr_to_structures as retrieval
 import annotate_clusters_nr as annotation
 import structure_followup as followup
 import structure_atlas as atlas
-from consolidated_report import payload
+from consolidated_report import payload, main as combine_reports
 
 FIXTURES = Path(__file__).with_name('fixtures')
 
@@ -33,6 +33,12 @@ def fixture(tmp_path):
     ubq = followup.pdb_info(FIXTURES / '1ubq.pdb')['sequence']
     crn = followup.pdb_info(FIXTURES / '1crn.pdb')['sequence']
     one = ubq[:12] + ('W' if ubq[12] != 'W' else 'A') + ubq[13:]
+    # A query CXXCH motif projected onto a >95%-identical PDB template that
+    # lacks these two cysteines: the UI must report template substitutions.
+    one = list(one)
+    histidine = ubq.index('H')
+    one[histidine - 4] = one[histidine - 1] = 'C'
+    one = ''.join(one)
     two = ubq[:30] + ('F' if ubq[30] != 'F' else 'A') + ubq[31:]
     fasta = tmp_path / 'proteins.faa'
     fasta.write_text(f'>#ubiq original header\n{ubq}*\n>ubiq:two\n{one}\n>ubiq(three)\n{two}\n'
@@ -108,6 +114,19 @@ def test_real_pipeline_reuses_nr_and_keeps_every_protein_and_original_products(t
     assert stamp.stat().st_mtime_ns == old_time
     assert followup.read_json(output / 'sequence/nr_annotated/manifest.json')['search_cache_reused']
     assert followup.read_json(output / 'structure_analysis/atlas_run.json')['search']['reused_search']
+    original_atlas = output / 'structure_analysis/structure_atlas.html'
+    before = followup.file_hash(original_atlas)
+    with monkeypatch.context() as guarded:
+        def forbidden(*args, **kwargs):
+            raise AssertionError('Report assembly must not run an external analysis')
+        guarded.setattr(subprocess, 'run', forbidden)
+        assert combine_reports(['--sequence-results', str(output / 'sequence'), '--structure-analysis',
+                                str(output / 'structure_analysis'), '-o', str(tmp_path / 'combined')]) == 0
+    assert followup.file_hash(original_atlas) == before
+    combined = payload((tmp_path / 'combined/index.html').read_text(), 'pipeline-data')
+    d = combined['documents'][combined['tabs']['structures']]['data']
+    assert d['features']['ubiq:two']['mapping']['status'] == 'aligned_template'
+    assert any(m['motif'] == 'cxxch' for m in d['features']['ubiq:two']['motifs'])
 
 
 def test_empty_structure_inventory_still_builds_searchable_atlas(tmp_path):
@@ -169,13 +188,16 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         pytest.skip('Set EET_BROWSER_EXECUTABLE for actual browser interaction tests')
     from playwright.sync_api import sync_playwright, expect
     output, _ = run_complete(tmp_path, monkeypatch)
+    combined = tmp_path / 'combined'
+    assert combine_reports(['--sequence-results', str(output / 'sequence'), '--structure-analysis',
+                            str(output / 'structure_analysis'), '-o', str(combined)]) == 0
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=executable, headless=True, args=['--no-sandbox'])
         page = browser.new_page(viewport={'width': 1500, 'height': 1100}, offline=True)
         errors = []
         page.on('pageerror', lambda e: errors.append(str(e)))
         portable = tmp_path / 'portable'; portable.mkdir()
-        shutil.copyfile(output / 'index.html', portable / 'index.html')
+        shutil.copyfile(combined / 'index.html', portable / 'index.html')
         page.goto((portable / 'index.html').as_uri())
         page.wait_for_function('window.eetReport')
         assert page.locator('#rows tr').count() == 6
@@ -188,6 +210,24 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         structure = page.frame_locator('iframe[data-tab="structures"]')
         expect(structure.locator('#proteinTitle')).to_have_text('#ubiq')
         assert '76 residues' in structure.locator('#viewerLabel').inner_text()
+        initial = structure.locator('#viewer').bounding_box()
+        structure.locator('#viewerHeight').evaluate("e => {e.value='600';e.dispatchEvent(new Event('input'))}")
+        assert structure.locator('#viewer').bounding_box()['height'] > initial['height'] + 200
+        structure.get_by_role('button', name='Expand model', exact=True).click()
+        assert structure.locator('#viewer').bounding_box()['width'] > initial['width'] * 2
+        structure.get_by_role('button', name='Restore model size', exact=True).click()
+        structure.locator('#featureList button').filter(has_text='Ubiquitin_test').first.click()
+        selected = structure.locator('body').evaluate('() => window.structureAtlas.selectedFeature()')
+        residues = structure.locator('body').evaluate('() => window.structureAtlas.highlighted()')
+        assert residues and all(selected['start'] <= r['query_position'] <= selected['end'] for r in residues)
+        page.evaluate("eetReport.chooseProtein('ubiq:two')")
+        expect(structure.locator('#proteinTitle')).to_have_text('ubiq:two')
+        structure.locator('#featureList button').filter(has_text='CXXCH').first.click()
+        expect(structure.locator('#featureSelection')).to_contain_text('2 template substitutions')
+        assert len(structure.locator('body').evaluate('() => window.structureAtlas.highlighted()')) == 5
+        structure.locator('#clearFeature').click()
+        page.evaluate("eetReport.chooseProtein('#ubiq')")
+        expect(structure.locator('#proteinTitle')).to_have_text('#ubiq')
         structure.locator('#aliases').select_option('duplicate')
         page.wait_for_function('eetReport.selected()==="duplicate"')
         page.locator('#showProfile').click()

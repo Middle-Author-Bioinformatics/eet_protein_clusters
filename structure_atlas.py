@@ -21,7 +21,7 @@ import sys
 
 import structure_followup as workflow
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 SEARCH_FIELDS = "query,target,qtmscore,ttmscore,qcov,tcov,evalue,bits"
 
 
@@ -252,7 +252,7 @@ def read_backbone(path):
     chains = [c for c in first if any(is_aa(r, standard=False) and "CA" in r for r in c)]
     if len(chains) != 1:
         raise ValueError(f"Expected one prepared protein chain, found {len(chains)}: {path}")
-    xyz, confidence, names = [], [], []
+    xyz, confidence, names, residue_ids, sequence = [], [], [], [], []
     for residue in chains[0]:
         if not is_aa(residue, standard=False) or "CA" not in residue:
             continue
@@ -263,9 +263,51 @@ def read_backbone(path):
         xyz.extend(point)
         confidence.append(round(float(atom.bfactor), 1))
         names.append(residue.resname)
+        residue_ids.append(str(residue.id[1]) + residue.id[2].strip())
+        sequence.append(workflow.AA3.get(residue.resname, 'X'))
     if not xyz:
         raise ValueError(f"No protein CA atoms in {path}")
-    return {"xyz": xyz, "bfactor": confidence, "residue_names": names, "chain": chains[0].id}
+    return {"xyz": xyz, "bfactor": confidence, "residue_names": names, "chain": chains[0].id,
+            "residue_ids": residue_ids, "sequence": ''.join(sequence)}
+
+
+def atlas_template():
+    root = Path(__file__).parent
+    return (root / 'atlas_template.html').read_text(encoding='utf-8').replace('__FEATURE_SCRIPT__', (root / 'atlas_features.js').read_text(encoding='utf-8'))
+
+
+def render_payload(data):
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    text = text.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    return atlas_template().replace("__ATLAS_JSON__", text)
+
+
+def refresh_data(root, sequence_results=None, fasta=None, domains=None):
+    """Reuse measured map positions/scores; only refresh presentation/features."""
+    from consolidated_report import payload
+    from protein_features import attach_features
+    root = Path(root).resolve()
+    path = root / 'structure_atlas.html'
+    if not path.is_file():
+        raise ValueError(f'Build the atlas first with structure_atlas.py -i {root}')
+    data = payload(path.read_text(encoding='utf-8'), 'atlas-data')
+    if data is None:
+        raise ValueError(f'No atlas data in {path}')
+    rows, models = load_models(root)
+    assignments = lambda items: {r['protein_id']: (r.get('model_id', ''), r.get('structure_cluster', '')) for r in items}
+    if assignments(rows) != assignments(data['proteins']):
+        raise ValueError('Protein/model/cluster assignments changed; rebuild the atlas before refreshing it.')
+    saved = {m['id']: m for m in data['models']}
+    if set(saved) != {m['id'] for m in models}:
+        raise ValueError('Eligible coordinate models changed; rebuild the atlas.')
+    for model in models:
+        old = saved[model['id']]
+        if old['sha256'] != model['sha256']:
+            raise ValueError(f'Coordinate file changed since the structural search: {model["file"]}')
+        old['backbone'] = read_backbone(root / model['file'])
+    data['proteins'] = rows
+    data['metadata']['viewer_version'] = VERSION
+    return attach_features(data, root, sequence_results, fasta, domains)
 
 
 def build(args):
@@ -296,11 +338,10 @@ def build(args):
            "search": provenance, "layout": layout}
     payload = {"metadata": run, "proteins": rows, "models": models, "edges": edges,
                "families": annotations.get("clusters", [])}
-    text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    text = text.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-    template = Path(__file__).with_name("atlas_template.html").read_text(encoding="utf-8")
+    from protein_features import attach_features
+    attach_features(payload, root, getattr(args, 'sequence_results', None), getattr(args, 'fasta', None), getattr(args, 'domains', None))
     destination = root / "structure_atlas.html"
-    workflow.atomic_text(destination, template.replace("__ATLAS_JSON__", text))
+    workflow.atomic_text(destination, render_payload(payload))
     workflow.write_json(root / "atlas_run.json", run)
     workflow.write_tsv(root / "structure_neighbors.tsv", edges,
                        ["left", "right", "score", "left_tm", "right_tm", "left_coverage", "right_coverage"])
@@ -325,11 +366,21 @@ def main(argv=None):
     parser.add_argument("--exhaustive", action="store_true", help="Skip Foldseek prefilter; much slower on thousands of models")
     parser.add_argument("--title", default="Protein structure atlas")
     parser.add_argument("--demo", action="store_true", help="Visibly mark a demonstration built from public test structures")
+    parser.add_argument("--refresh", action="store_true", help="Refresh an existing atlas viewer/features without Foldseek or UMAP")
+    parser.add_argument("--sequence-results", type=Path, help="Existing sequence-results folder for saved domain positions; inferred from preparation by default")
+    parser.add_argument("--fasta", type=Path, help="Original query FASTA if the stored retrieval FASTA is unavailable")
+    parser.add_argument("--domains", type=Path, help="Domain hit/architecture table or results folder, if outside sequence results")
     args = parser.parse_args(argv)
     if args.neighbors < 2:
         parser.error("--neighbors must be at least 2")
     try:
-        build(args)
+        if args.refresh:
+            data = refresh_data(args.input, args.sequence_results, args.fasta, args.domains)
+            workflow.atomic_text(Path(args.input) / 'structure_atlas.html', render_payload(data))
+            workflow.write_json(Path(args.input) / 'atlas_run.json', data['metadata'])
+            print(f'Refreshed {Path(args.input) / "structure_atlas.html"}; structural scores and positions unchanged.')
+        else:
+            build(args)
     except (ValueError, OSError, RuntimeError, subprocess.SubprocessError, ImportError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
