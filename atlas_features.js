@@ -23,6 +23,8 @@ function chooseFeature(f){
     $('featureSelection').textContent=`${f.label}${f.accession?' ('+f.accession+')':''} · query ${f.start}–${f.end}`+
       (positions.length?` · ${highlightedResidues.size}/${f.end-f.start+1} residues mapped · ${f.end-f.start+1-highlightedResidues.size} absent from coordinates · ${substitutions} template substitutions`:
         ' · 3D projection unavailable: '+(mapping.note||mapping.status||'no coordinate model').replaceAll('_',' '));
+    const authorIds=[...highlightedResidues].map(i=>selectedModel?.backbone.residue_ids?.[i]).filter(v=>v!==undefined);
+    if(authorIds.length)$('featureSelection').textContent+=` · model chain ${selectedModel.backbone.chain}: `+(authorIds.length<=10?authorIds.join(', '):authorIds[0]+'…'+authorIds.at(-1));
   }
   if(selectedModel){const b=selectedModel.backbone;const mode=$('featureColor').value;
     $('viewerLabel').textContent=`3D Cα backbone · chain ${b.chain} · ${b.xyz.length/3} residues · `+

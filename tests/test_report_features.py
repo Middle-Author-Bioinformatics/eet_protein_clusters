@@ -1,5 +1,4 @@
 """Saved-result assembly and biologically indexed features, without remote calls."""
-import copy
 import json
 from pathlib import Path
 

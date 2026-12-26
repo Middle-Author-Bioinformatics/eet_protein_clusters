@@ -106,7 +106,7 @@ python consolidated_report.py \
 Open `combined_report/index.html`. This command reads the completed structural
 atlas, verifies protein IDs, family assignments and model checksums, and retains
 its measured scores and map positions. It runs no DIAMOND/NR search, domain
-annotation, Foldseek search, UMAP layout, alignment or prediction. The original
+annotation, Foldseek search, UMAP layout, MAFFT family alignment or prediction. The original
 result files are unchanged. Relative directory links provide downloads; keep
 the source folders available for full coordinate/alignment/HMM downloads.
 The HTML itself can be copied alone for interactive browsing. Rerun the command

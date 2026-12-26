@@ -295,7 +295,7 @@ def main(argv=None):
     parser.add_argument('--fasta', type=Path, help='Original query FASTA if the stored retrieval FASTA is unavailable')
     args = parser.parse_args(argv)
     try:
-        print(f'Created {existing_results(args)}; no searches, alignments, clustering or predictions were rerun.')
+        print(f'Created {existing_results(args)}; no searches, clustering, UMAP layouts or predictions were rerun.')
     except (ValueError, OSError, KeyError, ImportError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 2
