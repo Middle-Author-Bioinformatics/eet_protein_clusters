@@ -1,5 +1,24 @@
 # Validation
 
+## Saved-result report assembly and residue features
+
+Eight targeted offline checks cover read-only assembly from separate result
+folders, source-file checksums, legacy summaries with unknown HMM/tree counts,
+strict original-ID/family matching, query-sequence hash verification, audited
+duplicate aliases, saved domain selection/architecture parsing, author residue
+numbers and insertion codes, gapped/substituted projections, ambiguous repeat
+alignments, missing query sequences and changed coordinate files. Python and
+viewer JavaScript syntax checks pass.
+
+The real-tool integration/browser checks also assemble a report from completed
+separate folders, open its HTML alone while offline, enlarge/resize the model,
+select a saved domain, and map a query CXXCH motif onto a >95%-identical template
+that lacks its two cysteines. The UI must show five projected residues and two
+template substitutions. Searches/layouts are forbidden during the assembly
+regression, and the original atlas checksum must remain unchanged.
+
+The full user dataset and ESMFold inference are not run in these checks.
+
 ## Consolidated sequence/structure pipeline (version 2.0.0)
 
 Local checks: **275 passed, 9 optional checks skipped** with real DIAMOND,

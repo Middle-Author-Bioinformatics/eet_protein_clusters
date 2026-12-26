@@ -34,6 +34,7 @@ jobs:
       - run: python protein_pipeline.py --help
       - run: python eet_pipeline.py --help
       - run: python structure_atlas.py --help
+      - run: python consolidated_report.py --help
       - run: python representative_network.py --help
       - run: python -S export_cluster_csvs.py --help
       - run: python -S predict_cluster_annotations.py --help

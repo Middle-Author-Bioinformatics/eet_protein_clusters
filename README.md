@@ -91,6 +91,60 @@ The atlas uses coordinate-based similarities. The Biohub ESM Atlas instead uses 
 
 ## Results overview
 
+### Combine results you already have
+
+If the sequence analysis and structure follow-up were run separately, assemble the
+same consolidated interface directly from those saved folders:
+
+```bash
+python consolidated_report.py \
+  --sequence-results DedupeGenes-families \
+  --structure-analysis structure_analysis \
+  -o combined_report
+```
+
+Open `combined_report/index.html`. This command reads the completed structural
+atlas, verifies protein IDs, family assignments and model checksums, and retains
+its measured scores and map positions. It runs no DIAMOND/NR search, domain
+annotation, Foldseek search, UMAP layout, MAFFT family alignment or prediction. The original
+result files are unchanged. Relative directory links provide downloads; keep
+the source folders available for full coordinate/alignment/HMM downloads.
+The HTML itself can be copied alone for interactive browsing. Rerun the command
+to refresh a report built from the same source folders.
+
+The structure viewer has an **Expand model** button and a model-height slider.
+The sequence track shows domains at their saved query coordinates and putative
+heme-related patterns, including CXXCH and the existing extended motif rules.
+The original heme-motif count is canonical CXXCH; the track also labels extended
+and heme-b-associated patterns separately.
+Click a track feature or its label to highlight mapped residues in 3D, or color
+the model by domains or motifs. Motifs do not demonstrate actual heme binding.
+
+Domain positions are read from `domains/domain_hits.tsv` or saved protein
+architectures, using selected calls when selection flags exist. If the table is
+elsewhere, add `--domains /path/domain_hits.tsv` (or an architecture table/folder).
+The retrieval FASTA is found through the preparation manifest; use
+`--fasta proteins.faa` if it has moved. Missing positions/sequences are labeled
+as unavailable. Domain names alone are not converted into invented boundaries.
+
+Positions are **1-based on the original query sequence**. For a homolog template,
+global sequence alignment projects those positions onto ordered coordinate
+residues, preserving author residue numbers/insertion codes for reference.
+The viewer reports residues missing from coordinates and template substitutions.
+Ambiguous gap placements disable 3D projection while retaining the sequence
+track. A motif in the query is not silently substituted by a motif in its template.
+
+To update only an existing standalone atlas viewer, with the same saved map:
+
+```bash
+python structure_atlas.py -i structure_analysis --refresh \
+  --sequence-results DedupeGenes-families
+```
+
+Legacy sequence results without HMM/tree completion fields display these counts
+as **Not recorded**. Settings absent from imported manifests are also labeled
+as unrecorded rather than assigned defaults. Available saved views remain usable.
+
 The Overview tab reports input proteins, sequence families, structural groups, unique coordinate models, retrieved exact/homolog matches, ESMFold predictions, missing coordinates, HMMs and inferred trees. Every protein remains in the searchable table, including failures and records without structures. One atlas point can represent several input proteins sharing the same coordinate model.
 
 | Output | Contents |
