@@ -4,7 +4,7 @@
     document.body.classList.add('academic-view');
     const embedded=window.parent!==window;
     if(!embedded)return;
-    document.body.classList.add('embedded-figure');
+    document.body.classList.add(window.clusterEvidence||window.networkView||window.structureAtlas?'embedded-figure':'embedded-document');
     const byId=id=>document.getElementById(id);
     function options(parent,title,id){
       let detail=byId(id);if(detail)return detail.lastElementChild;
