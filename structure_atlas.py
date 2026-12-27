@@ -272,8 +272,8 @@ def read_backbone(path):
 
 
 def atlas_template():
-    root = Path(__file__).parent
-    return (root / 'atlas_template.html').read_text(encoding='utf-8').replace('__FEATURE_SCRIPT__', (root / 'atlas_features.js').read_text(encoding='utf-8'))
+    from report_presentation import viewer_template
+    return viewer_template('atlas')
 
 
 def render_payload(data):

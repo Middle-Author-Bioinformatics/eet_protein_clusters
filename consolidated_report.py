@@ -181,21 +181,15 @@ def generate(output, manifest=None, *, atlas_data=None):
         doc['data']['families'] = original['clusters']
         documents[doc['path']] = doc
         tabs['structures'] = doc['path']
-    from structure_atlas import atlas_template
-    templates = {
-        'evidence': (ROOT / 'cluster_evidence_viewer.html').read_text().replace('@@SCRIPT@@', (ROOT / 'cluster_evidence_viewer.js').read_text()),
-        'network': (ROOT / 'network_viewer.html').read_text().replace('@@SCRIPT@@', (ROOT / 'network_viewer.js').read_text()),
-        'atlas': atlas_template(),
-    }
+    from report_presentation import viewer_template, render_consolidated
+    templates = {kind: viewer_template(kind) for kind in ['evidence', 'network', 'atlas']}
     content = {
         'summary': summary, 'proteins': rows, 'family_summary': family_summary,
         'documents': documents, 'tabs': tabs, 'templates': templates,
         'bridge': (ROOT / 'report_bridge.js').read_text(),
         'run': {k: manifest.get(k) for k in ['status', 'started_utc', 'completed_utc', 'current_stage', 'warnings', 'error', 'parameters']},
     }
-    encoded = json.dumps(content, ensure_ascii=False, separators=(',', ':'), allow_nan=False).replace('<', '\\u003c').replace('&', '\\u0026').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
-    template = (ROOT / 'pipeline_viewer.html').read_text()
-    io.atomic_text(output / 'index.html', template.replace('__PIPELINE_JSON__', encoded))
+    io.atomic_text(output / 'index.html', render_consolidated(content))
     return summary
 
 
@@ -287,15 +281,25 @@ def existing_results(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Combine existing sequence results and a completed structural atlas into one HTML. No searches or predictions are run.')
-    parser.add_argument('--sequence-results', type=Path, required=True)
-    parser.add_argument('--structure-analysis', type=Path, required=True)
-    parser.add_argument('-o', '--output', type=Path, required=True, help='Separate report folder; original source files are retained')
+    parser = argparse.ArgumentParser(description='Combine saved results, or refresh the presentation of an existing consolidated HTML. No searches or predictions are run.')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--sequence-results', type=Path)
+    mode.add_argument('--restyle', type=Path, help='Existing consolidated HTML; update its presentation using its embedded results')
+    parser.add_argument('--structure-analysis', type=Path)
+    parser.add_argument('-o', '--output', type=Path, required=True, help='Report folder for saved-result inputs, or HTML filename with --restyle')
     parser.add_argument('--domains', type=Path, help='Saved domain hit/architecture table, if outside the sequence-results folder')
     parser.add_argument('--fasta', type=Path, help='Original query FASTA if the stored retrieval FASTA is unavailable')
     args = parser.parse_args(argv)
+    if args.restyle and any([args.structure_analysis, args.domains, args.fasta]):
+        parser.error('--structure-analysis, --domains and --fasta are used with --sequence-results')
+    if args.sequence_results and not args.structure_analysis:
+        parser.error('--sequence-results requires --structure-analysis')
     try:
-        print(f'Created {existing_results(args)}; no searches, clustering, UMAP layouts or predictions were rerun.')
+        if args.restyle:
+            from report_presentation import restyle_report
+            print(f'Updated {restyle_report(args.restyle, args.output)}; embedded scientific results retained.')
+        else:
+            print(f'Created {existing_results(args)}; no searches, clustering, UMAP layouts or predictions were rerun.')
     except (ValueError, OSError, KeyError, ImportError) as exc:
         print(f'ERROR: {exc}', file=sys.stderr)
         return 2

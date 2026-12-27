@@ -91,6 +91,39 @@ The atlas uses coordinate-based similarities. The Biohub ESM Atlas instead uses 
 
 ## Results overview
 
+The report describes protein diversity at three complementary levels: amino-acid
+sequence, three-dimensional structure and domain architecture. All views refer
+to the original protein IDs, so a putative function, domain arrangement or
+structural relationship can be examined in the context of the same sequence.
+
+| Section | Results and scientific use |
+|---|---|
+| **Overview** | Family-size distribution, structural coverage and correspondence between sequence and structural groups. Singletons and large families describe the uneven distribution of sequence diversity. |
+| **Sequence clusters** | Protein-level and family-level similarity networks, NR annotations, domain composition and heme-motif evidence. These identify related sequences and support review of putative functions. |
+| **Structure clusters** | Structural groups, measured neighbors and individual coordinate models. Shared folds across sequence families can suggest remote homology or conserved architecture, while different groups within a sequence family can identify architectural variation or incomplete templates. |
+| **Domain networks** | Domains found together in the same proteins and the sequences carrying them. Recurring combinations describe protein architecture; co-occurrence is not evidence of a direct physical interaction. |
+| **Family analyses** | Saved alignments, family profiles and trees for examining conserved residues and within-family relationships. Profiles are uncalibrated, and not every small or uninformative family supports a profile or tree. |
+
+Structural diversity must be interpreted within the proteins represented by
+coordinates. The report distinguishes exact sequence matches, homologous
+templates and predictions made for the query itself. Several proteins may
+share one coordinate model. A protein without coordinates may reflect an
+unresolved database lookup or a search limit; this is not evidence of a novel
+fold. The Overview reports those limitations alongside the coverage counts.
+
+Sequence and structural classifications need not agree one-to-one. A structural
+group spanning several sequence families can support a shared-fold hypothesis;
+partial chains or reuse of a homologous template can also produce this pattern.
+Review domain boundaries, aligned coverage and confidence before assigning a
+functional interpretation. Heme-related motifs and surface-associated domains
+provide evidence for candidate binding/attachment features, not demonstrated
+heme occupancy, localization or extracellular electron transfer.
+
+The interface emphasizes these results. Display filters, model settings and
+data exports remain available in compact menus. A single search follows a
+protein across analyses, and the Methods and data section records the scientific
+criteria used for the comparisons.
+
 ### Combine results you already have
 
 If the sequence analysis and structure follow-up were run separately, assemble the
@@ -112,7 +145,19 @@ the source folders available for full coordinate/alignment/HMM downloads.
 The HTML itself can be copied alone for interactive browsing. Rerun the command
 to refresh a report built from the same source folders.
 
-The structure viewer has an **Expand model** button and a model-height slider.
+To update the appearance of an already consolidated HTML without the original
+result folders:
+
+```bash
+python consolidated_report.py --restyle combined_report/index.html \
+  -o protein_clusters.html
+```
+
+This preserves the embedded protein records, annotations, coordinates, scores,
+cluster assignments and feature positions. It updates presentation only.
+
+The structure viewer has an **Expand model** button and a model-height slider
+under Model options.
 The sequence track shows domains at their saved query coordinates and putative
 heme-related patterns, including CXXCH and the existing extended motif rules.
 The original heme-motif count is canonical CXXCH; the track also labels extended
@@ -141,11 +186,9 @@ python structure_atlas.py -i structure_analysis --refresh \
   --sequence-results DedupeGenes-families
 ```
 
-Legacy sequence results without HMM/tree completion fields display these counts
-as **Not recorded**. Settings absent from imported manifests are also labeled
-as unrecorded rather than assigned defaults. Available saved views remain usable.
-
-The Overview tab reports input proteins, sequence families, structural groups, unique coordinate models, retrieved exact/homolog matches, ESMFold predictions, missing coordinates, HMMs and inferred trees. Every protein remains in the searchable table, including failures and records without structures. One atlas point can represent several input proteins sharing the same coordinate model.
+Completion counts and settings absent from imported results remain unrecorded
+rather than assigned defaults. Every protein remains in the searchable table,
+including records without structures.
 
 | Output | Contents |
 |---|---|
@@ -167,3 +210,7 @@ Missing structures are bounded by the hit, mapping and candidate limits; lookup 
 ## Advanced tools and checks
 
 The original scripts remain usable independently. [README1.md](README1.md), [PROTEIN_WORKFLOW.md](PROTEIN_WORKFLOW.md), [NR_to_Structures_README.md](NR_to_Structures_README.md) and [README2.md](README2.md) document the component workflows. The repository's development tests run with `python -m pip install -r requirements-dev.txt` and `python -m pytest -q`. Real-tool tests require the executables on PATH; browser tests use `EET_BROWSER_EXECUTABLE`. Small coordinate fixtures are protein ATOM records from public PDB entries 1UBQ and 1CRN.
+
+The embedded Barlow Condensed typeface is distributed under the
+[SIL Open Font License](assets/fonts/OFL.txt). Reports load their fonts locally
+from embedded data and require no external font service.

@@ -1,5 +1,22 @@
 # Validation
 
+## Academic presentation and HTML-only refresh
+
+The presentation refresh retains embedded protein records, annotations, all
+document data, coordinates, feature positions, cluster assignments and run
+parameters. Regression checks compare these payloads before and after an
+HTML-only update. Quantitative overview tests verify family singletons,
+sequence/structure correspondence and explicit qualification of missing
+coordinates due to unresolved lookups. Partial analyses do not claim completed
+structural comparisons. Barlow Condensed is embedded with its OFL license;
+the report requires no external font request.
+
+The offline browser regression checks the five primary analysis sections,
+single protein search, scientific summary, collapsed secondary controls,
+font availability, cross-view selection, model expansion and feature
+highlighting. Existing analyses and model coordinates are not recalculated
+by presentation refresh.
+
 ## Saved-result report assembly and residue features
 
 Eight targeted offline checks cover read-only assembly from separate result

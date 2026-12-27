@@ -200,6 +200,11 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         shutil.copyfile(combined / 'index.html', portable / 'index.html')
         page.goto((portable / 'index.html').as_uri())
         page.wait_for_function('window.eetReport')
+        page.wait_for_function('document.fonts.check("17px MABCondensed")')
+        assert page.get_by_role('tab').count() == 5
+        assert page.locator('#proteinPicker').count() == 1
+        assert page.locator('#notice').is_hidden()
+        assert '6 proteins' in page.locator('#sequenceResult').inner_text()
         assert page.locator('#rows tr').count() == 6
         page.locator('#proteinPicker').fill('#ubiq'); page.locator('#choose').click()
         page.locator('#showSequence').click()
@@ -210,19 +215,22 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         structure = page.frame_locator('iframe[data-tab="structures"]')
         expect(structure.locator('#proteinTitle')).to_have_text('#ubiq')
         assert '76 residues' in structure.locator('#viewerLabel').inner_text()
+        assert not structure.locator('#structure-filter-options').evaluate('e => e.open')
+        assert structure.locator('#featureList').is_hidden()
         initial = structure.locator('#viewer').bounding_box()
+        structure.locator('#model-display-options').evaluate('e => { e.open=true }')
         structure.locator('#viewerHeight').evaluate("e => {e.value='600';e.dispatchEvent(new Event('input'))}")
         assert structure.locator('#viewer').bounding_box()['height'] > initial['height'] + 200
         structure.get_by_role('button', name='Expand model', exact=True).click()
         assert structure.locator('#viewer').bounding_box()['width'] > initial['width'] * 2
         structure.get_by_role('button', name='Restore model size', exact=True).click()
-        structure.locator('#featureList button').filter(has_text='Ubiquitin_test').first.click()
+        structure.locator('#featureTrack [role="button"][aria-label^="domain:"]').first.click()
         selected = structure.locator('body').evaluate('() => window.structureAtlas.selectedFeature()')
         residues = structure.locator('body').evaluate('() => window.structureAtlas.highlighted()')
         assert residues and all(selected['start'] <= r['query_position'] <= selected['end'] for r in residues)
         page.evaluate("eetReport.chooseProtein('ubiq:two')")
         expect(structure.locator('#proteinTitle')).to_have_text('ubiq:two')
-        structure.locator('#featureList button').filter(has_text='CXXCH').first.click()
+        structure.locator('#featureTrack [role="button"][aria-label^="motif: CXXCH,"]').first.click()
         expect(structure.locator('#featureSelection')).to_contain_text('2 template substitutions')
         assert len(structure.locator('body').evaluate('() => window.structureAtlas.highlighted()')) == 5
         structure.locator('#clearFeature').click()
@@ -238,7 +246,7 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         domain.locator('#protein-cluster').wait_for()
         expect(domain.locator('#protein-cluster')).to_have_value(followup.read_tsv(output / 'protein_results.tsv')[0]['sequence_cluster'])
         page.locator('[data-tab="overview"][role="tab"]').click()
-        page.locator('#tableSearch').fill('no_model')
+        page.locator('#proteinPicker').fill('no_model')
         assert page.locator('#rows tr').count() == 1
         page.locator('#rows tr').click(); page.locator('#showStructure').click()
         expect(structure.locator('#proteinTitle')).to_have_text('no_model')
