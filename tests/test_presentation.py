@@ -54,7 +54,10 @@ def test_restyle_preserves_all_scientific_payloads_and_embeds_font_offline(tmp_p
     assert 'id="academic-style"' in text
     assert '__REPORT_CSS__' not in text
     root=text.split('<script id="pipeline-data"',1)[0]
-    assert root.count('role="tab"')==5
+    assert root.count('role="tab"')==3
+    assert 'id="methodsText"' in root and '__METHODS_HTML__' not in root
+    assert 'data-tab="profiles"' not in root and 'data-tab="domains"' not in root
+    assert updated['exports']['family_analysis']['rows']==3
     assert root.count('id="proteinPicker"')==1 and 'id="tableSearch"' not in root
     for phrase in ['Reading the analyses','Search and grouping settings','no web server','Run provenance']:
         assert phrase not in root
@@ -82,25 +85,34 @@ def test_every_tab_has_a_view_specific_key_and_hides_packaging_text(tmp_path):
     for path in data['tabs'].values():
         data['documents'][path]={'path':path,'kind':'html','html':'<!doctype html><html><head></head><body><h1>Scientific evidence</h1><p>'+filler+'</p></body></html>'}
     target=tmp_path/'report.html';target.write_text(render_consolidated(data))
-    expected={'overview':'One original protein sequence',
-              'sequences':'thicker = higher amino-acid identity',
+    expected={'sequences':'thicker = higher amino-acid identity',
               'families':'more contributing protein pairs',
-              'structures':'Width is constant',
-              'domains':'Jaccard overlap',
-              'profiles':'Domain column'}
+              'structures':'Width is constant'}
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
         page=browser.new_page(offline=True,viewport={'width':1440,'height':1000})
         errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
         page.goto(target.as_uri());page.wait_for_function('window.eetReport')
+        assert page.locator('#methodsText').is_visible()
+        assert page.locator('#figureKey').is_hidden()
+        assert page.get_by_role('tab').count()==3
+        assert page.get_by_role('tab',name='Family analyses').count()==0
+        assert page.get_by_role('tab',name='Domain networks').count()==0
         for tab, phrase in expected.items():
             page.evaluate('(tab)=>eetReport.openTab(tab)',tab)
             page.wait_for_function('(tab)=>eetReport.active()===tab',arg=tab)
             assert page.locator('#figureKey').is_visible()
             assert phrase in page.locator('#figureKey').inner_text()
             assert page.locator('#figureKey').count()==1
-            if tab!='overview':
-                frame=page.frame_locator('iframe[data-tab="'+tab+'"]')
-                frame.locator('p').first.wait_for(state='hidden')
+            frame=page.frame_locator('iframe[data-tab="'+tab+'"]')
+            frame.locator('p').first.wait_for(state='hidden')
+        page.get_by_role('tab',name='Methods',exact=True).click()
+        assert page.locator('#methodsText').is_visible()
+        assert page.locator('#proteinSearch').is_hidden()
+        with page.expect_download() as download:
+            page.locator('#familyDownload').click()
+        artifact=download.value
+        assert artifact.suggested_filename=='family_analysis.csv'
+        assert Path(artifact.path()).read_text(encoding='utf-8-sig').startswith('cluster,proteins,')
         assert errors==[]
         browser.close()

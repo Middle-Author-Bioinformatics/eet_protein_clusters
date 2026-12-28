@@ -190,6 +190,7 @@ def generate(output, manifest=None, *, atlas_data=None):
         'run': {k: manifest.get(k) for k in ['status', 'started_utc', 'completed_utc', 'current_stage', 'warnings', 'error', 'parameters']},
     }
     io.atomic_text(output / 'index.html', render_consolidated(content))
+    io.atomic_text(output / 'family_analysis.csv', content['exports']['family_analysis']['csv'])
     return summary
 
 

@@ -2,7 +2,7 @@
 
 One protein FASTA → sequence clusters, NR/domain annotations, alignments, family HMMs and trees → PDB/AlphaFold retrieval → optional ESMFold predictions → structural clustering and an atlas-style map.
 
-Open **`OUTPUT/index.html`** to navigate the linked sequence, family, domain, structure and family-profile views. Selecting a protein follows its original ID between analyses. The original standalone scripts and their output files remain available.
+Open **`OUTPUT/index.html`** for three tabs: **Methods**, **Sequence clusters** and **Structure clusters**. Selecting a protein follows its original ID between the interactive views. Family analysis is provided as a downloadable CSV. The original standalone scripts and their output files remain available.
 
 ## Install
 
@@ -121,7 +121,7 @@ unchanged by this retry; expanding the original NR search is a separate run.
 3. **Structure retrieval:** reuse that NR search, including subject aliases. Examine ranked hits until an acceptable PDB/AlphaFold chain is found; validate its actual coordinate sequence against the original query. Lookups are online and cached. The local FASTA is not submitted to a remote folding service.
 4. **Optional predictions:** ESMFold fills unresolved sequences locally. Identical sequences are predicted once and mapped back to every input ID.
 5. **Structural analysis:** compare selected protein chains with Foldseek TM-align; cluster at TM-score >0.5 and 80% coverage on both coordinate chains. Groups are representative-based, not an all-pairs guarantee. Experimental B-factors are never used as pLDDT.
-6. **Combined report:** sequence/family networks, domain evidence, profile tables and the structural atlas are embedded together. Protein selection links the views. UMAP uses measured structural neighborhoods; disconnected islands are arranged for navigation and have no calibrated between-island distances.
+6. **Combined report:** a paper-style Methods page, sequence/family similarity networks and the structural atlas. Domain and heme-motif tracks remain in the structure viewer. Family analysis is downloadable as CSV. Disconnected map islands have no calibrated between-island distances.
 
 Atlas links use the smaller of query- and target-normalized TM-scores. Their neighbor graph can therefore differ from the representative-based cluster partition; colors and map islands are distinct results.
 
@@ -129,42 +129,27 @@ The atlas uses coordinate-based similarities. The Biohub ESM Atlas instead uses 
 
 ## Results overview
 
-Every report tab includes a concise key. The [complete figure key](REPORT_KEY.md)
-defines dots, colors, sizes, connectors and spatial layouts. Use the recorded run
-settings and updated summary counts when preparing manuscript methods or results.
+The report has three tabs, with linked protein selection across the two
+interactive analyses. Each figure includes a concise key; [REPORT_KEY.md](REPORT_KEY.md)
+defines dots, colors, sizes, connectors and spatial layouts.
 
-The report describes protein diversity at three complementary levels: amino-acid
-sequence, three-dimensional structure and domain architecture. All views refer
-to the original protein IDs, so a putative function, domain arrangement or
-structural relationship can be examined in the context of the same sequence.
-
-| Section | Results and scientific use |
+| Section or download | Results and scientific use |
 |---|---|
-| **Overview** | Family-size distribution, structural coverage and correspondence between sequence and structural groups. Singletons and large families describe the uneven distribution of sequence diversity. |
-| **Sequence clusters** | Protein-level and family-level similarity networks, NR annotations, domain composition and heme-motif evidence. These identify related sequences and support review of putative functions. |
-| **Structure clusters** | Structural groups, measured neighbors and individual coordinate models. Shared folds across sequence families can suggest remote homology or conserved architecture, while different groups within a sequence family can identify architectural variation or incomplete templates. |
-| **Domain networks** | Domains found together in the same proteins and the sequences carrying them. Recurring combinations describe protein architecture; co-occurrence is not evidence of a direct physical interaction. |
-| **Family analyses** | Saved alignments, family profiles and trees for examining conserved residues and within-family relationships. Profiles are uncalibrated, and not every small or uninformative family supports a profile or tree. |
+| **Methods** | A manuscript-style account of sequence comparisons, MCL clustering, annotations, structure retrieval and structural comparisons, using recorded settings and coverage. Includes references. |
+| **Sequence clusters** | Protein and family similarity networks, NR annotations, domain composition and heme-motif evidence. Related sequences can be examined alongside putative functions. |
+| **Structure clusters** | Structural groups, measured neighbors and individual coordinate models, with domain and heme-motif tracks. Shared folds can suggest remote homology or conserved architecture. |
+| **Family results · CSV** | One row per family, retaining saved family-analysis measurements, HMM/tree statuses and available functional labels. Embedded for download even when only the HTML is copied. |
 
-Structural diversity must be interpreted within the proteins represented by
-coordinates. The report distinguishes exact sequence matches, homologous
-templates and predictions made for the query itself. Several proteins may
-share one coordinate model. A protein without coordinates may reflect an
-unresolved database lookup or a search limit; this is not evidence of a novel
-fold. The Overview reports those limitations alongside the coverage counts.
+There are no separate Domain networks or Family analyses tabs. Original
+alignments, HMMs, trees and domain output files are retained. The Methods page
+replaces the former Overview and records the scientific criteria used.
 
-Sequence and structural classifications need not agree one-to-one. A structural
-group spanning several sequence families can support a shared-fold hypothesis;
-partial chains or reuse of a homologous template can also produce this pattern.
-Review domain boundaries, aligned coverage and confidence before assigning a
-functional interpretation. Heme-related motifs and surface-associated domains
-provide evidence for candidate binding/attachment features, not demonstrated
-heme occupancy, localization or extracellular electron transfer.
-
-The interface emphasizes these results. Display filters, model settings and
-data exports remain available in compact menus. A single search follows a
-protein across analyses, and the Methods and data section records the scientific
-criteria used for the comparisons.
+Structural diversity is interpreted within the proteins represented by
+coordinates. Exact sequence matches, homologous templates and predictions of
+the query itself remain distinct. Several proteins may share one coordinate
+model. Unresolved database lookups do not establish a novel fold. Shared folds,
+heme motifs and domain composition support functional hypotheses rather than
+measured heme occupancy, localization or extracellular electron transfer.
 
 ### Combine results you already have
 
@@ -229,12 +214,14 @@ python structure_atlas.py -i structure_analysis --refresh \
 ```
 
 Completion counts and settings absent from imported results remain unrecorded
-rather than assigned defaults. Every protein remains in the searchable table,
-including records without structures.
+rather than assigned defaults. All original protein IDs are retained, including
+records without structures. Family results are downloadable through **Family
+results · CSV** and the generated `family_analysis.csv` file.
 
 | Output | Contents |
 |---|---|
 | `index.html` | Single consolidated interactive report; no web server required |
+| `family_analysis.csv` | Family analysis measurements and available functional labels; also embedded as an HTML download |
 | `protein_results.tsv` | One row per original protein with annotations, sequence family, structural group, source and match/confidence metrics |
 | `cluster_crosswalk.tsv` | Counts linking sequence families to structural groups; missing structures retain a blank structural group |
 | `summary.json` | Brief machine-readable results overview |
