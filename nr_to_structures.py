@@ -13,6 +13,7 @@ ligands, are retained; the selected chain is identified in results.tsv.
 import argparse
 import concurrent.futures
 import csv
+from collections import Counter
 import fcntl
 import functools
 import hashlib
@@ -31,7 +32,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 try:
     import requests
@@ -43,7 +44,7 @@ try:
 except ImportError as exc:
     sys.exit("Missing dependency: %s. Install requests and biopython>=1.81." % exc)
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 UNIPROT = "https://rest.uniprot.org"
 AFDB = "https://alphafold.ebi.ac.uk"
 FIELDS = ["qseqid", "sseqid", "sallseqid", "pident", "length", "qlen", "slen",
@@ -53,11 +54,13 @@ RESULT_FIELDS = ["query_id", "status", "query_length", "representative_query", "
                  "nr_evalue", "nr_bitscore", "source", "structure_id", "uniprot_id", "chain",
                  "structure_identity", "structure_query_coverage", "structure_chain_coverage",
                  "exact_sequence_match", "mean_plddt", "resolution", "method", "file",
-                 "download_url", "file_sha256", "notes"]
+                 "download_url", "file_sha256", "notes", "lookup_reason_codes"]
 CHECK_FIELDS = ["query_id", "hit_rank", "nr_subject", "source", "structure_id", "uniprot_id",
                 "chain", "status", "identity", "query_coverage", "chain_coverage", "detail"]
 STANDARD = frozenset("ACDEFGHIKLMNPQRSTVWY")
 ALLOWED = STANDARD | frozenset("BXZJUO")
+RETRY_STATUSES = frozenset(("lookup_error_or_limit", "lookup_error", "candidate_limit",
+                            "no_usable_mapping", "pending"))
 UNIPROT_RE = re.compile(r"(?:[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})(?:-\d+)?$")
 NCBI_RE = re.compile(r"(?:[A-Z]{2}_\d{6,12}|[A-Z]{3}\d{5,9})(?:\.\d+)?$")
 PDB_RE = re.compile(r"(?:[0-9][A-Za-z0-9]{3}|pdb_[A-Za-z0-9]{8})$", re.I)
@@ -241,17 +244,33 @@ class Cache:
             self.db.execute("DELETE FROM cache WHERE key=?", (key,))
             self.db.commit()
 
+    def refresh_missing(self):
+        """Refresh negative lookups/jobs, retaining successful metadata and coordinates."""
+        with self.lock:
+            removed = []
+            for key, raw in self.db.execute("SELECT key,value FROM cache"):
+                value = json.loads(raw)
+                if (key.startswith("job:") or
+                    (key.startswith("map:") and not value.get("ids")) or
+                    (key.startswith("json:") and value.get("data") in (None, [], {}))):
+                    removed.append((key,))
+            self.db.executemany("DELETE FROM cache WHERE key=?", removed)
+            self.db.commit()
+            return len(removed)
+
 
 class RemoteError(Exception):
     pass
 
 
 class API:
-    def __init__(self, cache, rate=3.0):
-        self.cache, self.rate = cache, rate
+    def __init__(self, cache, rate=3.0, retries=5):
+        self.cache, self.rate, self.retries = cache, rate, retries
         self.local = threading.local()
         self.lock = threading.Lock()
         self.host_next, self.key_locks = {}, {}
+        self.mapping_errors = {}
+        self.mapping_fallback_sources = set()
 
     def key_lock(self, key):
         with self.lock:
@@ -264,7 +283,8 @@ class API:
         return self.local.session
 
     def request(self, method, url, missing_ok=False, stream=False, **kwargs):
-        for attempt in range(3 if method == "GET" else 1):
+        # POST is used only to submit a read-only UniProt mapping calculation.
+        for attempt in range(self.retries):
             host = urlparse(url).netloc
             with self.lock:
                 now = time.monotonic()
@@ -276,19 +296,20 @@ class API:
                 if response.status_code == 404 and missing_ok:
                     response.close()
                     return None
-                if response.status_code in (429, 500, 502, 503, 504) and attempt < 2 and method == "GET":
+                if response.status_code in (429, 500, 502, 503, 504) and attempt + 1 < self.retries:
                     delay = response.headers.get("Retry-After", "")
                     response.close()
                     time.sleep(min(float(delay), 60) if delay.replace(".", "", 1).isdigit() else 2 ** (attempt + 1))
                     continue
                 try:
                     response.raise_for_status()
-                except requests.HTTPError:
+                except requests.HTTPError as exc:
+                    detail = response.text[:600].replace("\n", " ")
                     response.close()
-                    raise
+                    raise RemoteError("%s %s: %s; %s" % (method, url, exc, detail)) from exc
                 return response
             except requests.RequestException as exc:
-                if attempt < 2 and method == "GET" and not isinstance(exc, requests.HTTPError):
+                if attempt + 1 < self.retries and not isinstance(exc, requests.HTTPError):
                     time.sleep(2 ** (attempt + 1))
                     continue
                 raise RemoteError("%s %s: %s" % (method, url, exc)) from exc
@@ -321,12 +342,82 @@ class API:
             for start in range(0, len(accessions), 1000):
                 batch = sorted(accessions[start:start + 1000])
                 try:
-                    self._map_batch(source, batch)
+                    if source in self.mapping_fallback_sources:
+                        self._map_xrefs(source, batch)
+                    else:
+                        try:
+                            self._map_batch(source, batch)
+                        except (RemoteError, ValueError, KeyError) as exc:
+                            if source not in ("RefSeq_Protein", "EMBL-GenBank-DDBJ_CDS"):
+                                raise
+                            logging.warning("UniProt mapping service failed for %s; trying direct cross-reference search: %s", source, exc)
+                            self.mapping_fallback_sources.add(source)
+                            try:
+                                self._map_xrefs(source, batch)
+                            except (RemoteError, ValueError, KeyError) as fallback_error:
+                                raise RemoteError("ID mapping: %s; cross-reference fallback: %s" % (exc, fallback_error)) from fallback_error
+                    for accession in batch:
+                        self.mapping_errors.pop((source, accession), None)
                 except (RemoteError, ValueError, KeyError) as exc:
                     logging.warning("Mapping batch failed (%s, %d IDs): %s", source, len(batch), exc)
                     for accession in batch:
                         errors[(source, accession)] = str(exc)
+                        self.mapping_errors[(source, accession)] = str(exc)
         return errors
+
+    def _map_xrefs(self, source, ids):
+        """Resolve exact external cross-references without async ID-mapping jobs."""
+        database = {"RefSeq_Protein": "RefSeq", "EMBL-GenBank-DDBJ_CDS": "EMBL"}[source]
+        for start in range(0, len(ids), 50):
+            batch = ids[start:start + 50]
+            mapped = {accession: [] for accession in batch}
+            by_base = defaultdict(list)
+            for accession in batch:
+                by_base[accession.split(".")[0]].append(accession)
+            query = " OR ".join("xref:%s-%s" % (database.lower(), accession) for accession in batch)
+            url = UNIPROT + "/uniprotkb/search?" + urlencode({"query": "(" + query + ")",
+                    "format": "json", "size": 500, "fields": "accession,xref_embl,xref_refseq"})
+            visited, returned, expected_total = set(), 0, None
+            while url:
+                if url in visited:
+                    raise RemoteError("UniProt cross-reference search repeated a page")
+                visited.add(url)
+                response = self.request("GET", url)
+                try:
+                    page = response.json()
+                    next_url = response.links.get("next", {}).get("url")
+                    total = getattr(response, "headers", {}).get("x-total-results")
+                    if total is not None:
+                        if expected_total is None:
+                            expected_total = int(total)
+                        elif expected_total != int(total):
+                            raise RemoteError("UniProt cross-reference result count changed between pages")
+                finally:
+                    response.close()
+                if not isinstance(page, dict) or not isinstance(page.get("results"), list):
+                    raise RemoteError("Unexpected UniProt cross-reference search response")
+                for entry in page["results"]:
+                    accession = entry["primaryAccession"]
+                    if not UNIPROT_RE.fullmatch(accession):
+                        raise RemoteError("Invalid accession in UniProt cross-reference search")
+                    for ref in entry.get("uniProtKBCrossReferences", []):
+                        if ref.get("database") != database:
+                            continue
+                        references = ([ref.get("id", "")] if database == "RefSeq" else
+                                      [p.get("value", "") for p in ref.get("properties", []) if p.get("key") == "ProteinId"])
+                        for value in references:
+                            for original in by_base.get(value.split(".")[0], []):
+                                if original == value or "." not in original:
+                                    mapped[original].append(accession)
+                    returned += 1
+                url = next_url
+            if expected_total is not None and returned != expected_total:
+                raise RemoteError("Incomplete UniProt cross-reference search results")
+            # Commit only complete pages. An HTTP/schema/pagination failure is
+            # never converted into a successful empty mapping.
+            for accession, values in mapped.items():
+                self.cache.set("map:" + source + ":" + accession,
+                               {"ids": sorted(set(values)), "method": "uniprotkb_cross_reference_search"})
 
     def _map_batch(self, source, ids):
         key = "job:" + source + ":" + digest("\n".join(ids).encode())
@@ -354,13 +445,21 @@ class API:
                 if resumed_job and response is not None and response.status_code in (404, 410):
                     self.cache.delete(key)
                     return self._map_batch(source, ids)
+                if response is not None and response.status_code == 400:
+                    # Backend mapping jobs can fail with HTTP 400/jobStatus ERROR
+                    # (including server-side SSL/503 failures); do not retain
+                    # this failed job as a resumable calculation.
+                    self.cache.delete(key)
                 raise
             if not isinstance(status, dict):
                 raise RemoteError("Unexpected UniProt job-status response")
             state = status.get("jobStatus")
             if state not in ("RUNNING", "NEW"):
                 if state not in (None, "FINISHED"):
+                    self.cache.delete(key)
                     raise RemoteError("UniProt mapping failed: " + str(status))
+                if state is None and not any(k in status for k in ("results", "failedIds")):
+                    raise RemoteError("UniProt job status has neither jobStatus nor results/failedIds")
                 break
             if time.monotonic() > deadline:
                 raise RemoteError("Mapping job still running; rerun to resume: " + job_id)
@@ -368,23 +467,49 @@ class API:
                 logging.info("UniProt mapping job %s is still running", job_id)
             polls += 1
             time.sleep(3)
-        url = UNIPROT + "/idmapping/uniprotkb/results/" + job_id + "?" + urlencode({
-            "format": "json", "size": 500, "fields": "accession,length"})
+        # UniProt can choose a different results route; follow the service's
+        # advertised URL instead of constructing a database-specific endpoint.
+        details = self.json(UNIPROT + "/idmapping/details/" + job_id, cache=False)
+        if not isinstance(details, dict) or not details.get("redirectURL"):
+            raise RemoteError("UniProt mapping details contain no redirectURL")
+        parsed = urlparse(details["redirectURL"])
+        if parsed.scheme != "https" or parsed.netloc != urlparse(UNIPROT).netloc:
+            raise RemoteError("Unexpected UniProt mapping-results URL")
+        params = dict(parse_qsl(parsed.query))
+        params.update(format="json", size=500, fields="accession,length")
+        url = parsed._replace(query=urlencode(params)).geturl()
         mapped = {accession: [] for accession in ids}
+        visited, returned, expected_total = set(), 0, None
         while url:
+            if url in visited:
+                raise RemoteError("UniProt mapping pagination repeated a page")
+            visited.add(url)
             response = self.request("GET", url)
             try:
                 page = response.json()
                 link = response.links.get("next", {}).get("url")
+                total = getattr(response, "headers", {}).get("x-total-results")
+                if total is not None:
+                    if expected_total is None:
+                        expected_total = int(total)
+                    elif expected_total != int(total):
+                        raise RemoteError("UniProt mapping result count changed between pages")
             finally:
                 response.close()
-            if not isinstance(page, dict):
+            if (not isinstance(page, dict) or
+                not any(k in page for k in ("results", "failedIds")) or
+                not isinstance(page.get("results", []), list)):
                 raise RemoteError("Unexpected UniProt mapping-results response")
             for item in page.get("results", []):
                 target = item["to"]
                 accession = target["primaryAccession"] if isinstance(target, dict) else target
-                mapped.setdefault(item["from"], []).append(accession)
+                if item["from"] not in mapped or not isinstance(accession, str) or not UNIPROT_RE.fullmatch(accession):
+                    raise RemoteError("Unexpected identifier in UniProt mapping results")
+                mapped[item["from"]].append(accession)
+                returned += 1
             url = link
+        if expected_total is not None and returned != expected_total:
+            raise RemoteError("Incomplete UniProt mapping results: expected %d, received %d" % (expected_total, returned))
         for accession, values in mapped.items():
             self.cache.set("map:" + source + ":" + accession, {"ids": sorted(set(values))})
 
@@ -397,6 +522,46 @@ def mapping_pairs(hit):
         if source in ("RefSeq_Protein", "EMBL-GenBank-DDBJ_CDS") and "." in accession:
             expanded.append((source, accession.split(".")[0]))
     return list(dict.fromkeys(expanded))
+
+
+def lookup_reasons(notes):
+    """Stable, nonexclusive reason codes; also interpret legacy notes."""
+    text = notes.lower() if isinstance(notes, str) else "; ".join(notes).lower()
+    reasons = []
+    for code, fragments in (
+        ("mapping_error", ("mapping lookup failed", "mapping batch failed", "[mapping_error]")),
+        ("no_usable_mapping", ("no usable uniprot/pdb mapping",)),
+        ("unrecognized_accession", ("[unrecognized_accession]",)),
+        ("candidate_limit", ("reached --", "exceeds --max-download-mb")),
+        ("remote_error", ("[remote_error]", "http", "timed out", "connectionerror")),
+        ("coordinate_validation_error", ("[coordinate_validation_error]",)),
+    ):
+        if any(fragment in text for fragment in fragments):
+            reasons.append(code)
+    return reasons
+
+
+def unresolved_status(has_hits, notes):
+    reasons = set(lookup_reasons(notes))
+    if reasons - {"no_usable_mapping"}:
+        return "lookup_error_or_limit"
+    if "no_usable_mapping" in reasons:
+        return "no_usable_mapping"
+    return "no_acceptable_structure" if has_hits else "no_nr_hit_passed_filters"
+
+
+def lookup_diagnostics(rows):
+    """One diagnostic record per unresolved protein, never an absence claim."""
+    output = []
+    for row in rows:
+        if row["status"].startswith("matched_"):
+            continue
+        codes = row.get("lookup_reason_codes", "").split(";") if row.get("lookup_reason_codes") else lookup_reasons(row.get("notes", ""))
+        if not codes:
+            codes = ["unclassified_lookup_failure" if row["status"] in RETRY_STATUSES else row["status"]]
+        output.append({"query_id": row["query_id"], "status": row["status"],
+                       "reason_codes": ";".join(codes), "notes": row.get("notes", "")})
+    return output
 
 
 def alignment_metrics(query, target):
@@ -482,7 +647,8 @@ class Resolver:
             else:
                 saved = self.api.cache.get("map:" + source + ":" + accession)
                 if saved is None:
-                    errors.append("Mapping lookup failed: " + source + ":" + accession)
+                    detail = self.api.mapping_errors.get((source, accession), "No completed mapping response")
+                    errors.append("[mapping_error] Mapping lookup failed: " + source + ":" + accession + ": " + detail)
                 else:
                     uniprots.extend(saved["ids"])
         return list(dict.fromkeys(pdbs)), list(dict.fromkeys(uniprots)), errors
@@ -605,8 +771,12 @@ class Resolver:
         if not pdbs and not uniprots:
             errors.append("No usable UniProt/PDB mapping for NR hit " + hit.subject)
         if not mapping_pairs(hit):
+            errors.append("[unrecognized_accession] No supported accession in NR hit " + hit.subject)
             self.audit(query_id=query.id, hit_rank=hit.rank, nr_subject=hit.subject,
                        status="unrecognized_accession", detail=hit.aliases)
+        for detail in errors:
+            self.audit(query_id=query.id, hit_rank=hit.rank, nr_subject=hit.subject,
+                       status="mapping_error" if "[mapping_error]" in detail else "mapping_unavailable", detail=detail)
         if len(uniprots) > self.args.max_uniprot_per_hit:
             errors.append("Reached --max-uniprot-per-hit limit")
             uniprots = uniprots[:self.args.max_uniprot_per_hit]
@@ -621,7 +791,7 @@ class Resolver:
                     try:
                         yield from self.candidates(uniprot, source)
                     except (RemoteError, ValueError, KeyError) as exc:
-                        errors.append(str(exc))
+                        errors.append("[remote_error] " + str(exc))
                         self.audit(query_id=query.id, hit_rank=hit.rank, nr_subject=hit.subject,
                                    source=source, uniprot_id=uniprot, status="lookup_error", detail=str(exc))
         checked = defaultdict(int)
@@ -643,7 +813,7 @@ class Resolver:
                 if result:
                     return result, errors
             except (RemoteError, ValueError, KeyError, OSError, IndexError, RuntimeError, MemoryError) as exc:
-                errors.append(str(exc))
+                errors.append(("[remote_error] " if isinstance(exc, RemoteError) else "[coordinate_validation_error] ") + str(exc))
                 self.audit(query_id=query.id, hit_rank=hit.rank, nr_subject=hit.subject,
                            source=candidate["source"], structure_id=candidate["structure_id"],
                            uniprot_id=candidate["uniprot_id"], status="download_or_validation_error", detail=str(exc))
@@ -684,7 +854,7 @@ def query_filename(query, fmt):
     return "%06d_%s.%s" % (query.number, safe, fmt)
 
 
-def main(argv=None):
+def main(argv=None, _lock=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-i", "--input", type=Path, required=True, help="Protein FASTA")
     parser.add_argument("--db", type=Path, help="Existing local NR DIAMOND database (.dmnd or prefix)")
@@ -705,6 +875,7 @@ def main(argv=None):
     parser.add_argument("--max-download-mb", type=float, default=250)
     parser.add_argument("--diamond", default="diamond", help="DIAMOND executable")
     parser.add_argument("--hits", type=Path, help="Reuse an existing TSV with the 13 columns listed in the README")
+    parser.add_argument("--retry-failed", action="store_true", help="Retry only saved lookup/mapping failures and limits; refresh negative lookups and preserve other results")
     args = parser.parse_args(argv)
     if any(not 0 < value <= 100 for value in (args.min_identity, args.min_query_cover, args.min_target_cover)):
         parser.error("Identity and coverage values must be in (0,100]")
@@ -712,49 +883,81 @@ def main(argv=None):
         parser.error("pLDDT must be 0-100 and workers 1-8")
     if min(args.max_hits, args.max_uniprot_per_hit, args.max_structures_per_hit, args.threads) < 1:
         parser.error("Thread and candidate limits must be positive")
-    if args.api_rate <= 0 or args.max_download_mb <= 0 or args.evalue <= 0:
+    if not all(math.isfinite(v) for v in (args.api_rate, args.max_download_mb, args.evalue, args.min_plddt)) or args.api_rate <= 0 or args.max_download_mb <= 0 or args.evalue <= 0:
         parser.error("Rate, download limit and E-value must be positive")
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
     output = args.output
-    process_lock = (output / ".pipeline.lock").open("a")
-    try:
-        fcntl.flock(process_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError as exc:
-        raise ValueError("Another process is using this output folder") from exc
+    process_lock = _lock or (output / ".pipeline.lock").open("a")
+    if _lock is None:
+        try:
+            fcntl.flock(process_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Another process is using this output folder") from exc
+    config_file = output / "run_config.json"
+    previous_config = json.loads(config_file.read_text()) if config_file.exists() else None
+    result_path = output / "results.tsv"
+    previous_rows = {}
+    if result_path.exists():
+        with result_path.open() as handle:
+            previous_rows = {row["query_id"]: row for row in csv.DictReader(handle, delimiter="\t")}
+    if args.retry_failed and (not previous_config or not previous_rows):
+        raise ValueError("--retry-failed requires an existing run_config.json and results.tsv")
     queries, representatives = read_queries(args.input)
+    if args.retry_failed and set(previous_rows) != {q.id for q in queries}:
+        raise ValueError("Saved results and input FASTA contain different query IDs")
     by_id = {q.id: q for q in queries}
     unique = [q for q in queries if representatives[q.id] == q.id]
-    config = {k: v for k, v in vars(args).items() if k not in ("input", "output", "threads", "workers", "api_rate", "diamond")}
+    config = {k: v for k, v in vars(args).items() if k not in ("input", "output", "threads", "workers", "api_rate", "diamond", "retry_failed")}
     config = {k: str(v.resolve()) if isinstance(v, Path) else v for k, v in config.items()}
     config.update(version=VERSION, input_sha256=digest(json.dumps([(q.id, q.sequence) for q in queries]).encode()))
     if args.hits:
         config["hits_sha256"] = file_digest(args.hits)
     if args.db:
         db_file = args.db if args.db.exists() else Path(str(args.db) + ".dmnd")
-        if not db_file.exists() and not args.hits:
+        if not db_file.exists() and not args.hits and not (output / "diamond_hits.tsv").is_file():
             raise ValueError("NR DIAMOND database does not exist: " + str(args.db))
         if db_file.exists():
             config["db_size"] = db_file.stat().st_size
             config["db_mtime_ns"] = db_file.stat().st_mtime_ns
-    config_file = output / "run_config.json"
-    if config_file.exists() and json.loads(config_file.read_text()) != config:
-        raise ValueError("Output folder belongs to a different FASTA/database/settings. Use a new output folder.")
-    atomic_json(config_file, config)
+        elif previous_config:
+            for key in ("db_size", "db_mtime_ns"):
+                if key in previous_config:
+                    config[key] = previous_config[key]
+    if previous_config:
+        old, new = dict(previous_config), dict(config)
+        # Software fixes and more extensive candidate lookup can reuse the same
+        # search. Thresholds, input and the actual NR-search depth stay fixed.
+        old.pop("version", None)
+        new.pop("version", None)
+        if args.retry_failed:
+            for key in ("max_uniprot_per_hit", "max_structures_per_hit", "max_download_mb"):
+                if new.get(key, 0) < old.get(key, 0):
+                    raise ValueError("Retry limits may only be increased: " + key)
+                old.pop(key, None)
+                new.pop(key, None)
+        if old != new:
+            raise ValueError("Output folder belongs to a different FASTA/database/settings. Use a new output folder.")
+    # Keep the original run settings so an enclosing eet_pipeline resume can
+    # still invoke its original command. Expanded lookup limits belong to this
+    # retry attempt (recorded in summary/history), not to the saved NR search.
+    atomic_json(config_file, previous_config if args.retry_failed else config)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
                         handlers=[logging.FileHandler(output / "run.log"), logging.StreamHandler()])
     logging.info("%d input proteins; %d unique sequences", len(queries), len(unique))
-    write_table(output / "input_audit.tsv", [dict(query_id=q.id, description=q.description,
-                representative_query=representatives[q.id], length=len(q.sequence), note=q.note) for q in queries],
-                ["query_id", "description", "representative_query", "length", "note"])
+    if not args.retry_failed or not (output / "input_audit.tsv").exists():
+        write_table(output / "input_audit.tsv", [dict(query_id=q.id, description=q.description,
+                    representative_query=representatives[q.id], length=len(q.sequence), note=q.note) for q in queries],
+                    ["query_id", "description", "representative_query", "length", "note"])
     for directory in (output / "structures", output / "cache", output / "cache" / "structures"):
         directory.mkdir(exist_ok=True)
     hits_file = run_diamond(args, output, unique)
     hits = parse_hits(hits_file, queries, representatives, args)
     api = API(Cache(output / "cache" / "lookups.sqlite3"), args.api_rate)
+    if args.retry_failed:
+        logging.info("Refreshed %d cached negative lookups/old mapping jobs", api.cache.refresh_missing())
     resolver = Resolver(args, api, output)
     selected, errors = {}, defaultdict(list)
-    result_path = output / "results.tsv"
     if result_path.exists():
         with result_path.open() as handle:
             for row in csv.DictReader(handle, delimiter="\t"):
@@ -766,6 +969,12 @@ def main(argv=None):
                         raise ValueError("Previously selected file has changed; refusing to overwrite: " + str(file))
                     row["cache_path"] = str(file)
                     selected[row["query_id"]] = row
+                elif args.retry_failed:
+                    raise ValueError("Previously selected structure is missing: " + str(file))
+    retry_targets = ({representatives[pid] for pid, row in previous_rows.items()
+                      if row["status"] in RETRY_STATUSES} if args.retry_failed else None)
+    if retry_targets is not None:
+        logging.info("Retrying %d unique lookup failures; preserving all other results", len(retry_targets))
     seen = defaultdict(set)
     def save_results(final=False):
         rows = []
@@ -785,11 +994,15 @@ def main(argv=None):
                            file=filename, file_sha256=file_digest(destination))
                 rows.append(row)
             else:
+                if retry_targets is not None and rep not in retry_targets:
+                    rows.append(dict(previous_rows[query.id]))
+                    continue
                 status = "pending"
                 if final:
-                    status = "lookup_error_or_limit" if errors[rep] else ("no_acceptable_structure" if hits.get(rep) else "no_nr_hit_passed_filters")
+                    status = unresolved_status(bool(hits.get(rep)), errors[rep])
                 rows.append(dict(query_id=query.id, query_length=len(query.sequence), representative_query=rep,
-                                 status=status, notes="; ".join(dict.fromkeys(errors[rep]))[:3000]))
+                                 status=status, notes="; ".join(dict.fromkeys(errors[rep]))[:3000],
+                                 lookup_reason_codes=";".join(lookup_reasons(errors[rep]))))
         write_table(result_path, rows, RESULT_FIELDS)
         return rows
     save_results()
@@ -797,7 +1010,8 @@ def main(argv=None):
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
         for index in range(max_rank):
             active = [(query, hits[query.id][index]) for query in unique
-                      if query.id not in selected and index < len(hits.get(query.id, []))]
+                      if query.id not in selected and (retry_targets is None or query.id in retry_targets)
+                      and index < len(hits.get(query.id, []))]
             if not active:
                 continue
             logging.info("NR rank %d: checking %d unresolved queries", index + 1, len(active))
@@ -815,7 +1029,14 @@ def main(argv=None):
                     logging.info("Rank %d: %d/%d checked; %d unique queries have structures", index + 1, number, len(active), len(selected))
             save_results()
             logging.info("Rank %d complete: %d/%d unique queries matched", index + 1, len(selected), len(unique))
+    for query in unique:
+        if (query.id not in selected and (retry_targets is None or query.id in retry_targets)
+                and len(hits.get(query.id, [])) >= args.max_hits):
+            errors[query.id].append("Reached --max-hits limit; additional NR hits were not assessed")
     rows = save_results(final=True)
+    diagnostics = lookup_diagnostics(rows)
+    write_table(output / "lookup_diagnostics.tsv", diagnostics, ["query_id", "status", "reason_codes", "notes"])
+    reason_counts = Counter(code for row in diagnostics for code in row["reason_codes"].split(";"))
     unresolved = [q for q in queries if representatives[q.id] not in selected]
     nonexact = [q for q in queries if representatives[q.id] not in selected or selected[representatives[q.id]]["status"] != "matched_exact"]
     fasta_write(output / "unresolved.faa", unresolved)
@@ -826,6 +1047,10 @@ def main(argv=None):
                    homolog_matches=sum(r["status"] == "matched_homolog" for r in rows),
                    unresolved_proteins=len(unresolved), unresolved_unique_sequences=len(unique) - len(selected),
                    queries_with_lookup_errors_or_limits=sum(r["status"] == "lookup_error_or_limit" for r in rows),
+                   retrieval_status=dict(Counter(r["status"] for r in rows)),
+                   unresolved_reason_counts=dict(reason_counts),
+                   lookup_limits=dict(max_hits=args.max_hits, max_uniprot_per_hit=args.max_uniprot_per_hit,
+                                      max_structures_per_hit=args.max_structures_per_hit),
                    note="Downloaded homolog structures are not predictions of differing query sequences. Unresolved status is bounded by the NR hit, mapping and candidate limits; it does not prove that no structure exists.")
     atomic_json(output / "summary.json", summary)
     logging.info("Finished: %s", json.dumps(summary))

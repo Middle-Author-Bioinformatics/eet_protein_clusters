@@ -46,11 +46,12 @@ def write_html(path, nodes, edges, title, kind, definition, total_nodes=None, to
         payload['members']=members or dict(available=False,reason='Protein IDs unavailable: aggregate graph data do not contain carriers. Regenerate with the original protein_architectures.tsv.')
     encoded=json.dumps(payload,ensure_ascii=False,allow_nan=False).replace('&','\\u0026').replace('<','\\u003c').replace('>','\\u003e').replace('\u2028','\\u2028').replace('\u2029','\\u2029')
     template=Path(__file__).with_name('network_viewer.html').read_text()
-    script=Path(__file__).with_name('network_viewer.js').read_text()
+    script=Path(__file__).with_name('network_viewer.js').read_text().replace('system-ui','MABCondensed')
     links=' | '.join(f'<a href="{html.escape(str(url),quote=True)}">{html.escape(str(label))}</a>' for label,url in downloads)
     parts=dict(TITLE=html.escape(title),DEFINITION=html.escape(definition),DOWNLOADS=links,DATA=encoded,SCRIPT=script)
     result=re.sub(r'@@(TITLE|DEFINITION|DOWNLOADS|DATA|SCRIPT)@@',lambda match:parts[match[1]],template)
-    path.write_text(result)
+    from report_presentation import style_document
+    path.write_text(style_document(result))
     return dict(nodes=len(nodes),edges=len(edges),total_nodes=payload['total_nodes'],total_edges=payload['total_edges'],selection=selection)
 
 

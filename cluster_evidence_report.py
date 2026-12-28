@@ -410,8 +410,9 @@ def write_report(output, prepared, clustering=None, rules_path=None, min_identit
     template_path = Path(__file__).with_name('cluster_evidence_viewer.html')
     script_path = Path(__file__).with_name('cluster_evidence_viewer.js')
     def render(path, content):
+        from report_presentation import viewer_template
         encoded = json.dumps(content, ensure_ascii=False, allow_nan=False).replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
-        path.write_text(template_path.read_text().replace('@@DATA@@', encoded).replace('@@SCRIPT@@', script_path.read_text()))
+        path.write_text(viewer_template('evidence').replace('@@DATA@@', encoded))
     render(html_path, payload)
     node_path.write_text(node_csv); edge_path.write_text(edge_csv)
     protein_csv = csv_text([dict(row,domains=' | '.join(row['domains']),
