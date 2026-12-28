@@ -230,6 +230,8 @@ def test_id_mapping_pagination_and_negative_results(tmp_path, monkeypatch):
             return Response({"jobId": "testjob"})
         if "/status/" in url:
             return Response({"jobStatus": "FINISHED"})
+        if "/details/" in url:
+            return Response({"redirectURL": m.UNIPROT + "/idmapping/results/testjob"})
         if url == "https://example.test/second":
             return Response({"results": [{"from": "WP_000000001.1", "to": {"primaryAccession": "P22222"}}]})
         return Response({"results": [{"from": "WP_000000001.1", "to": {"primaryAccession": "P11111"}}]},

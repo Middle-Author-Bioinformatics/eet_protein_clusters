@@ -1,5 +1,9 @@
 """Presentation changes must not change the scientific results being reported."""
 import json
+import os
+from pathlib import Path
+
+import pytest
 
 from consolidated_report import main, payload
 from report_presentation import scientific_overview
@@ -62,3 +66,41 @@ def test_partial_results_do_not_claim_completed_structural_comparisons():
     d=recorded_data();d['summary']['structure_analysis_complete']=False
     overview=scientific_overview(d)
     assert 'incomplete' in overview['structure'] and '66.7%' not in overview['structure']
+
+
+def test_every_tab_has_a_view_specific_key_and_hides_packaging_text(tmp_path):
+    executable=os.environ.get('EET_BROWSER_EXECUTABLE')
+    if not executable:
+        if os.environ.get('REQUIRE_BROWSER_TESTS'):
+            pytest.fail('EET_BROWSER_EXECUTABLE is required for CI browser tests')
+        pytest.skip('Set EET_BROWSER_EXECUTABLE to run report navigation checks')
+    from playwright.sync_api import sync_playwright
+    from report_presentation import render_consolidated
+    data=recorded_data()
+    data['bridge']='/* no cross-view bridge needed for this navigation fixture */'
+    filler='The main interactive views are embedded in this HTML and need no web server.'
+    for path in data['tabs'].values():
+        data['documents'][path]={'path':path,'kind':'html','html':'<!doctype html><html><head></head><body><h1>Scientific evidence</h1><p>'+filler+'</p></body></html>'}
+    target=tmp_path/'report.html';target.write_text(render_consolidated(data))
+    expected={'overview':'One original protein sequence',
+              'sequences':'thicker = higher amino-acid identity',
+              'families':'more contributing protein pairs',
+              'structures':'Width is constant',
+              'domains':'Jaccard overlap',
+              'profiles':'Domain column'}
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
+        page=browser.new_page(offline=True,viewport={'width':1440,'height':1000})
+        errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+        page.goto(target.as_uri());page.wait_for_function('window.eetReport')
+        for tab, phrase in expected.items():
+            page.evaluate('(tab)=>eetReport.openTab(tab)',tab)
+            page.wait_for_function('(tab)=>eetReport.active()===tab',arg=tab)
+            assert page.locator('#figureKey').is_visible()
+            assert phrase in page.locator('#figureKey').inner_text()
+            assert page.locator('#figureKey').count()==1
+            if tab!='overview':
+                frame=page.frame_locator('iframe[data-tab="'+tab+'"]')
+                frame.locator('p').first.wait_for(state='hidden')
+        assert errors==[]
+        browser.close()

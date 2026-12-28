@@ -76,6 +76,44 @@ ESMFold runs one distinct unresolved sequence at a time, reusing completed, sequ
 
 CPU prediction can take substantial time for thousands of proteins. Benchmark the installed predictor before committing the server; the standalone [structure follow-up instructions](README2.md) include a ten-sequence pilot. Use `--device cuda` only in a working GPU environment. Prediction needs no MSA database.
 
+### Retry structure lookups before folding
+
+For your existing standalone retrieval directory:
+
+```bash
+python retry_structure_lookups.py -i protein_structures
+```
+
+For a run made by `eet_pipeline.py`, use `-i results/structures`. The retry
+uses saved NR hits and original identity/coverage thresholds, preserves accepted
+structures, refreshes cached missing results and tries direct UniProt
+cross-reference searches when asynchronous mapping fails. It increases the
+mapped-accession limit to at least 500 and the structure limit to at least 200
+per source per NR hit. It does not run DIAMOND again or start predictions.
+
+`lookup_diagnostics.tsv` gives each unresolved protein's reasons;
+`retry_summary.json` reports newly recovered proteins and remaining counts.
+The previous tables and retry target FASTA are retained in `retry_history/`.
+Use `--diagnose-only` to inspect saved reasons without online requests.
+
+**Refresh the prediction queue after recovery**, using the same annotation
+report and analysis directory you used originally:
+
+```bash
+python structure_followup.py prepare -i protein_structures \
+  -a DedupeGenes-families/cluster_report_sequences.html -o structure_analysis
+```
+
+This preserves completed predictions. Structural clustering and atlas/report
+generation must be rerun to include newly recovered models. An old HTML report
+or prediction queue is not updated by the lookup retry alone.
+
+`lookup_error_or_limit` is not evidence of a missing structure: older runs
+combined unmapped accessions, service errors and candidate limits. New runs
+retain reason codes and separate `no_usable_mapping` from request failures.
+Neither category establishes absence from PDB or AlphaFold. NR hit limits are
+unchanged by this retry; expanding the original NR search is a separate run.
+
 ## What happens
 
 1. **Sequence families:** the original DIAMOND all-versus-all search and MCL workflow, using 35% identity, 50% coverage on both proteins and inflation 2 by default. Singletons are retained.
@@ -90,6 +128,10 @@ Atlas links use the smaller of query- and target-normalized TM-scores. Their nei
 The atlas uses coordinate-based similarities. The Biohub ESM Atlas instead uses learned ESMC features; this package provides a similar interaction style and does not invent SAE feature activations.
 
 ## Results overview
+
+Every report tab includes a concise key. The [complete figure key](REPORT_KEY.md)
+defines dots, colors, sizes, connectors and spatial layouts. Use the recorded run
+settings and updated summary counts when preparing manuscript methods or results.
 
 The report describes protein diversity at three complementary levels: amino-acid
 sequence, three-dimensional structure and domain architecture. All views refer

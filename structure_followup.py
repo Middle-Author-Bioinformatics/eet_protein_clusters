@@ -301,7 +301,10 @@ def prepare(args):
             raise ValueError(f"No sequence for {pid}; supply the original FASTA with --fasta")
         row = {"protein_id": pid, **annotations.get(pid, {}),
                "query_length": len(sequence), "sequence_sha256": sha256(sequence.encode()),
-               "retrieval_status": result["status"], "template_id": "", "template_file": "",
+               "retrieval_status": result["status"],
+               "retrieval_notes": result.get("notes", ""),
+               "lookup_reason_codes": result.get("lookup_reason_codes", ""),
+               "template_id": "", "template_file": "",
                "source": result.get("source", ""), "structure_id": result.get("structure_id", ""),
                "uniprot_id": result.get("uniprot_id", ""), "chain": result.get("chain", ""),
                "structure_identity": result.get("structure_identity", ""),

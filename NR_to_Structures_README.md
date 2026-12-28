@@ -112,8 +112,11 @@ named output files. The results table maps every file back to its original ID.
   differing query sequence. Coordinates are not mutated or remodeled.
 - `no_nr_hit_passed_filters`: no NR subject qualified within the search limits.
 - `no_acceptable_structure`: checked mapped candidates did not qualify.
-- `lookup_error_or_limit`: unresolved accessions, service/download failures or
-  candidate limits prevented a complete check. See notes and logs.
+- `no_usable_mapping`: one or more qualifying NR hits lacked usable UniProt/PDB
+  mappings. This is an incomplete mapping search, not a database-wide absence.
+- `lookup_error_or_limit`: service/download/validation failures, unsupported
+  accession formats or candidate limits prevented a complete check. See the
+  per-protein reason codes in `lookup_diagnostics.tsv` and `results.tsv`.
 
 PDB files can contain other chains and ligands. The selected author chain is
 listed in `results.tsv`; full entries are preserved rather than silently
@@ -128,6 +131,28 @@ Candidate downloads are capped at 250 MiB each. All candidate files that parse
 successfully are cached, including candidates later rejected by alignment.
 
 ## Resume and reuse
+
+To retry saved lookup failures without repeating the NR search:
+
+```bash
+python retry_structure_lookups.py -i protein_structures
+```
+
+This reconstructs and verifies the original query IDs/sequences from saved
+files, preserves accepted coordinates, snapshots previous tables and retries
+only mapping failures, lookup errors, candidate limits and pending records.
+Negative lookups are refreshed; positive metadata and downloaded coordinates
+remain cached. UniProt mapping submission now retries transient HTTP errors,
+uses the advertised results URL and validates pagination before caching empty
+mappings. If asynchronous mapping fails, direct UniProt cross-reference search
+provides an independent retrieval route, with exact external-ID checks.
+
+The retry widens mapped-accession/structure limits to at least 500/200, retains
+the original NR search depth, and records remaining reasons and newly recovered
+IDs in `retry_summary.json`. `--diagnose-only` prints the original reason counts
+without network access. Original result tables and the selected retry FASTA are
+saved under `retry_history/`. Refresh the follow-up prediction queue afterwards;
+the retry does not change an existing atlas or start folding.
 
 Rerun the same command to continue. Completed selected files are verified and
 reused. Lookups and downloads are cached; transient request failures are not

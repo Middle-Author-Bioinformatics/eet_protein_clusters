@@ -6,6 +6,13 @@
     if(!embedded)return;
     document.body.classList.add(window.clusterEvidence||window.networkView||window.structureAtlas?'embedded-figure':'embedded-document');
     const byId=id=>document.getElementById(id);
+    // Remove packaging instructions from legacy pages as well as newly built
+    // views. Scientific results and their underlying payloads remain intact.
+    for(const p of document.querySelectorAll('p')){
+      if(/The main interactive views are embedded|Keep the results folder for downloads|Open a family profile to access|Click a cluster for its protein-by-domain table/.test(p.textContent))p.hidden=true;
+    }
+    for(const id of ['report-description','report-links','layout-note','triage-summary']){const e=byId(id);if(e)e.hidden=true;}
+    document.querySelectorAll('.connection-help').forEach(e=>e.hidden=true);
     function options(parent,title,id){
       let detail=byId(id);if(detail)return detail.lastElementChild;
       detail=document.createElement('details');detail.id=id;detail.className='science-options';
@@ -83,6 +90,16 @@
         const summary=document.createElement('summary');summary.textContent=`All ${buttons.length} structural neighbors`;detail.append(summary);
         for(const button of buttons.slice(8))detail.append(button);element.append(detail);
       });
+    }
+    if(document.body.classList.contains('embedded-document')){
+      for(const p of document.querySelectorAll('body>p')){
+        if(p.querySelectorAll('a').length>=3||/alignment_status:.*hmm_status:.*tree_status:/.test(p.textContent)){
+          const target=options(document.body,'Analysis files','family-analysis-files');target.append(p);
+        }
+      }
+      for(const p of document.querySelectorAll('p.note')){
+        if(/selected domains: 1 = detected/.test(p.textContent))p.textContent='Domain columns: 1 = detected; 0 = no call at the configured thresholds. Repeats count once.';
+      }
     }
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply();
