@@ -70,3 +70,13 @@ def test_recorded_metadata_is_escaped_in_methods_markup():
     data['documents'][data['tabs']['families']]={'data':{'similarity':{'software':{'diamond':'<img src=x onerror=alert(1)>'}}}}
     text=methods_html(data)
     assert '<img' not in text and '&lt;img' in text
+
+
+def test_optional_candidate_filter_is_reported_before_clustering():
+    data=recorded_data()
+    data['run']['candidate_filter']={'input_proteins':9,'excluded_proteins':3,'retained_proteins':6}
+    text=methods_html(data)
+    assert 'input contained 9 proteins' in text
+    assert '3 proteins with concordant' in text
+    assert 'retained dataset comprised 6 protein sequences' in text
+    assert 'Generic zinc-binding annotations and unresolved cases were retained' in text
