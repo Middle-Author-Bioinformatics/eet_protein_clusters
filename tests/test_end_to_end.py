@@ -107,7 +107,12 @@ def test_optional_filter_rebuilds_all_analyses_from_retained_fasta(tmp_path, mon
     data = payload((output / 'index.html').read_text(), 'pipeline-data')
     assert {r['protein_id'] for r in data['proteins']} == {
         '#ubiq', 'ubiq:two', 'ubiq(three)', 'duplicate', 'crambin'}
-    assert 'Before clustering, 1 proteins' in (output / 'index.html').read_text()
+    assert data['run']['candidate_filter']['excluded_ids'] == ['no_model']
+    assert 'Before clustering, 1 protein with concordant' in (output / 'index.html').read_text()
+    combined = tmp_path / 'combined'
+    assert combine_reports(['--sequence-results', str(output / 'sequence'),
+                            '--structure-analysis', str(output / 'structure_analysis'), '-o', str(combined)]) == 0
+    assert 'Before clustering, 1 protein with concordant' in (combined / 'index.html').read_text()
     assert pipeline.main(args) == 0
     assert pipeline.main(args[:-2]) == 2  # Cannot mix filtered and unfiltered resume settings.
 

@@ -97,9 +97,11 @@ def methods_html(data):
     inflation = _fmt(params.get('inflation', search.get('inflation')))
     selection = data.get('run', {}).get('candidate_filter')
     if selection:
+        excluded = int(selection['excluded_proteins'])
+        noun = 'protein' if excluded == 1 else 'proteins'
         parts.append('<p>' +
                      f"The input contained {int(selection['input_proteins']):,} proteins. "
-                     f"Before clustering, {int(selection['excluded_proteins']):,} proteins with concordant "
+                     f"Before clustering, {excluded:,} {noun} with concordant "
                      'per-protein NR product and diagnostic domain evidence for DnaJ chaperone or UvrA DNA-repair function '
                      'were excluded from the direct EET candidate screen. Proteins with EET/cytochrome evidence or '
                      'same-protein heme-motif and surface-binding evidence were retained. Generic zinc-binding '
