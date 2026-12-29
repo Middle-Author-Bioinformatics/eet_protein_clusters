@@ -80,3 +80,12 @@ def test_optional_candidate_filter_is_reported_before_clustering():
     assert '3 proteins with concordant' in text
     assert 'retained dataset comprised 6 protein sequences' in text
     assert 'Generic zinc-binding annotations and unresolved cases were retained' in text
+
+
+def test_dnaj_only_methods_do_not_claim_uvra_was_filtered():
+    data=recorded_data()
+    data['run']['candidate_filter']={'input_proteins':7,'excluded_proteins':1,
+                                    'retained_proteins':6,'inputs':{'dnaj_only':True}}
+    text=methods_html(data)
+    assert 'DnaJ chaperone function was excluded' in text
+    assert 'UvrA DNA-repair' not in text

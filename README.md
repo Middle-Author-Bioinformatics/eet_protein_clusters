@@ -56,6 +56,7 @@ These thresholds filter both the NR candidates and the downloaded coordinate cha
 | `--tmpdir` | tool default | DIAMOND scratch directory on a filesystem with enough space |
 | `--cluster-predictions` | none | Optional existing family-label CSV; no LLM requests are made automatically |
 | `--filter-annotations` | none | Existing per-protein report for this FASTA; conservatively exclude DnaJ/UvrA before a new run |
+| `--dnaj-only` | off | With filtering enabled, exclude DnaJ only and retain UvrA |
 
 ### Filter candidates using completed annotations
 
@@ -67,6 +68,18 @@ python filter_eet_candidates.py \
   -a DedupeGenes-families/cluster_report_sequences.html \
   -i proteins.faa -o candidate_filter
 ```
+
+To remove **DnaJ-type proteins only**, add `--dnaj-only` and use a separate output:
+
+```bash
+python filter_eet_candidates.py \
+  -a DedupeGenes-families/cluster_report_sequences.html \
+  -i proteins.faa --dnaj-only -o dnaj_filter
+```
+
+This keeps the same per-protein evidence requirements and protections, and leaves
+UvrA and all other protein classes in the retained set. The full pipeline accepts
+`--filter-annotations ORIGINAL_SEQUENCE_REPORT.html --dnaj-only` as well.
 
 The filter excludes proteins only when their **own NR product and diagnostic
 domains agree** on DnaJ chaperone or UvrA DNA-repair function. It retains proteins

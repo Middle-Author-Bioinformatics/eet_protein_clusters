@@ -54,6 +54,8 @@ def preflight(args):
         raise ValueError('CDD needs a prepared snapshot with cdd_manifest.json; see CDD.md')
     if args.filter_annotations and not args.filter_annotations.is_file():
         raise ValueError(f'Candidate-filter annotations not found: {args.filter_annotations}')
+    if args.dnaj_only and not args.filter_annotations:
+        raise ValueError('--dnaj-only requires --filter-annotations')
     if args.filter_annotations and args.cluster_predictions:
         raise ValueError('Filtering rebuilds sequence families; omit the old --cluster-predictions CSV and relabel the new families afterward')
     for path in [args.input, args.nr_db, reference, args.cluster_predictions, args.filter_annotations]:
@@ -146,6 +148,8 @@ def run(args):
     if args.filter_annotations:
         config['candidate_filter'] = {'annotations_sha256': sha256(args.filter_annotations),
                                       'rules_version': FILTER_VERSION}
+        if args.dnaj_only:
+            config['candidate_filter']['dnaj_only'] = True
     if args.output.exists() and any(args.output.iterdir()):
         old = args.output / 'pipeline_manifest.json'
         if not old.is_file() or structures.read_json(old).get('workflow') != 'eet_sequence_structures':
@@ -168,7 +172,8 @@ def run(args):
         normalized = args.output / 'proteins.faa'
         source = args.input
         if args.filter_annotations:
-            manifest['candidate_filter'] = run_filter(args.filter_annotations, args.output / 'candidate_filter', args.input)
+            manifest['candidate_filter'] = run_filter(args.filter_annotations, args.output / 'candidate_filter',
+                                                       args.input, dnaj_only=args.dnaj_only)
             source = args.output / 'candidate_filter' / 'retained.faa'
             LOG.info('Candidate filter retained %s of %s proteins; see candidate_filter/filter_decisions.tsv',
                      manifest['candidate_filter']['retained_proteins'], manifest['candidate_filter']['input_proteins'])
@@ -248,6 +253,8 @@ def main(argv=None):
     p.add_argument('--cluster-predictions', type=Path, help='Optional existing family-label CSV; no paid LLM requests run automatically')
     p.add_argument('--filter-annotations', type=Path,
                    help='Existing report/annotation JSON for this FASTA; exclude concordant DnaJ/UvrA proteins before clustering, with an audit')
+    p.add_argument('--dnaj-only', action='store_true',
+                   help='With --filter-annotations: exclude only supported DnaJ proteins and retain UvrA')
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     try:
