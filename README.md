@@ -55,6 +55,42 @@ These thresholds filter both the NR candidates and the downloaded coordinate cha
 | `--device` | cpu | ESMFold device: `cpu` or `cuda` |
 | `--tmpdir` | tool default | DIAMOND scratch directory on a filesystem with enough space |
 | `--cluster-predictions` | none | Optional existing family-label CSV; no LLM requests are made automatically |
+| `--filter-annotations` | none | Existing per-protein report for this FASTA; conservatively exclude DnaJ/UvrA before a new run |
+
+### Filter candidates using completed annotations
+
+Use the existing sequence report to export an auditable candidate set without
+running searches or predictions:
+
+```bash
+python filter_eet_candidates.py \
+  -a DedupeGenes-families/cluster_report_sequences.html \
+  -i proteins.faa -o candidate_filter
+```
+
+The filter excludes proteins only when their **own NR product and diagnostic
+domains agree** on DnaJ chaperone or UvrA DNA-repair function. It retains proteins
+with EET/cytochrome evidence or heme motifs plus registered surface-binding
+evidence on the same protein. Generic zinc-finger/zinc-ribbon annotations,
+unknown proteins and conflicting evidence remain for review. These rules screen
+for direct EET candidates; they do not establish biological noninvolvement in EET.
+Family consensus and LLM labels do not determine exclusions.
+
+Outputs are `retained.faa`, `excluded.faa`, `retained_ids.txt`, `excluded_ids.txt`,
+`filter_decisions.tsv` and `filter_summary.json`. The original FASTA is preserved.
+Omit `-i` to export decisions and IDs only. Consolidated HTML, the preparation
+`structure_report.html` and annotation JSON are also accepted. Supply annotations
+from the same FASTA: matching uses original protein IDs, with sequence-hash
+verification where hashes are available. Missing annotations cause retention.
+
+For a new end-to-end analysis, use `retained.faa` as the input, or add
+`--filter-annotations ORIGINAL_SEQUENCE_REPORT.html` to `eet_pipeline.py` with the
+original FASTA and a **new output directory**. The latter records selection in
+the Methods tab and writes the audit under `OUTPUT/candidate_filter/`.
+Filtering changes the protein set, so the pipeline rebuilds sequence families
+and downstream analyses; old cluster IDs and family-label CSVs must not be reused.
+Running the filter alone does not change previous HTML reports, clusters or
+prediction queues. No de novo folding starts unless requested separately.
 
 ### Optional de novo prediction
 

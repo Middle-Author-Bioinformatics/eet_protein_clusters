@@ -15,6 +15,7 @@ import sys
 from Bio import SeqIO
 from common import open_fasta, sha256, versions
 import structure_followup as structures
+from filter_eet_candidates import run_filter, VERSION as FILTER_VERSION
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger('eet-pipeline')
@@ -51,7 +52,11 @@ def preflight(args):
         raise ValueError(f'Domain reference not found: {reference}')
     if args.cdd and not (args.cdd / 'cdd_manifest.json').is_file():
         raise ValueError('CDD needs a prepared snapshot with cdd_manifest.json; see CDD.md')
-    for path in [args.input, args.nr_db, reference, args.cluster_predictions]:
+    if args.filter_annotations and not args.filter_annotations.is_file():
+        raise ValueError(f'Candidate-filter annotations not found: {args.filter_annotations}')
+    if args.filter_annotations and args.cluster_predictions:
+        raise ValueError('Filtering rebuilds sequence families; omit the old --cluster-predictions CSV and relabel the new families afterward')
+    for path in [args.input, args.nr_db, reference, args.cluster_predictions, args.filter_annotations]:
         if path is not None and (args.output == path.resolve() or args.output in path.resolve().parents):
             raise ValueError('Output must not contain the input FASTA or reference/prediction files')
     if args.threads < 1 or not math.isfinite(args.inflation) or args.inflation <= 1:
@@ -138,6 +143,9 @@ def run(args):
         'inflation': args.inflation, 'structure_identity': args.structure_identity,
         'structure_coverage': args.structure_coverage,
     }
+    if args.filter_annotations:
+        config['candidate_filter'] = {'annotations_sha256': sha256(args.filter_annotations),
+                                      'rules_version': FILTER_VERSION}
     if args.output.exists() and any(args.output.iterdir()):
         old = args.output / 'pipeline_manifest.json'
         if not old.is_file() or structures.read_json(old).get('workflow') != 'eet_sequence_structures':
@@ -158,7 +166,13 @@ def run(args):
         (args.output / 'logs').mkdir(exist_ok=True)
         structures.write_json(args.output / 'pipeline_manifest.json', manifest)
         normalized = args.output / 'proteins.faa'
-        manifest['proteins'] = normalize_input(args.input, normalized)
+        source = args.input
+        if args.filter_annotations:
+            manifest['candidate_filter'] = run_filter(args.filter_annotations, args.output / 'candidate_filter', args.input)
+            source = args.output / 'candidate_filter' / 'retained.faa'
+            LOG.info('Candidate filter retained %s of %s proteins; see candidate_filter/filter_decisions.tsv',
+                     manifest['candidate_filter']['retained_proteins'], manifest['candidate_filter']['input_proteins'])
+        manifest['proteins'] = normalize_input(source, normalized)
         sequence = args.output / 'sequence'
         sequence_cmd = [sys.executable, ROOT / 'protein_pipeline.py', '-i', normalized, '-o', sequence,
                         '--nr-db', args.nr_db, '-t', args.threads, '--inflation', args.inflation,
@@ -232,6 +246,8 @@ def main(argv=None):
     p.add_argument('--esmfold-env', help='Existing Conda environment name/path for ESMFold; otherwise use the active Python')
     p.add_argument('--device', choices=['cpu', 'cuda'], default='cpu', help='ESMFold device when prediction is enabled')
     p.add_argument('--cluster-predictions', type=Path, help='Optional existing family-label CSV; no paid LLM requests run automatically')
+    p.add_argument('--filter-annotations', type=Path,
+                   help='Existing report/annotation JSON for this FASTA; exclude concordant DnaJ/UvrA proteins before clustering, with an audit')
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     try:

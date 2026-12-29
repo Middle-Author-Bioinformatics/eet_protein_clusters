@@ -33,6 +33,7 @@ jobs:
       - run: python cluster_cdd.py --help
       - run: python protein_pipeline.py --help
       - run: python eet_pipeline.py --help
+      - run: python filter_eet_candidates.py --help
       - run: python structure_atlas.py --help
       - run: python consolidated_report.py --help
       - run: python representative_network.py --help

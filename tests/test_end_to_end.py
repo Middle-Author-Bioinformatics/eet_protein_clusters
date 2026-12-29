@@ -82,6 +82,41 @@ def run_complete(tmp_path, monkeypatch):
     return tmp_path / 'result', args
 
 
+def test_optional_filter_rebuilds_all_analyses_from_retained_fasta(tmp_path, monkeypatch):
+    require_tools()
+    args = fixture(tmp_path)
+    annotations = tmp_path / 'annotations.json'
+    annotations.write_text(json.dumps({'nodes': [
+        {'protein_id': 'no_model', 'top_nr_product': 'molecular chaperone DnaJ', 'domains': ['DnaJ [PF00226.36]']},
+        {'protein_id': '#ubiq', 'top_nr_product': 'CHY zinc finger protein', 'domains': ['zf-CHY']}]}))
+    args += ['--filter-annotations', str(annotations)]
+    original = pipeline.run_child
+    def child(name, command, output, manifest):
+        if name == 'structure_retrieval': seed_coordinates(output)
+        return original(name, command, output, manifest)
+    monkeypatch.setattr(pipeline, 'run_child', child)
+    assert pipeline.main(args) == 0
+    output = tmp_path / 'result'
+    manifest = followup.read_json(output / 'pipeline_manifest.json')
+    assert manifest['candidate_filter']['input_proteins'] == 6
+    assert manifest['candidate_filter']['excluded_ids'] == ['no_model']
+    summary = followup.read_json(output / 'summary.json')
+    assert summary['proteins'] == 5 and summary['sequence_families'] == 2
+    assert {r['query_id'] for r in followup.read_tsv(output / 'structures/results.tsv')} == {
+        '#ubiq', 'ubiq:two', 'ubiq(three)', 'duplicate', 'crambin'}
+    data = payload((output / 'index.html').read_text(), 'pipeline-data')
+    assert {r['protein_id'] for r in data['proteins']} == {
+        '#ubiq', 'ubiq:two', 'ubiq(three)', 'duplicate', 'crambin'}
+    assert data['run']['candidate_filter']['excluded_ids'] == ['no_model']
+    assert 'Before clustering, 1 protein with concordant' in (output / 'index.html').read_text()
+    combined = tmp_path / 'combined'
+    assert combine_reports(['--sequence-results', str(output / 'sequence'),
+                            '--structure-analysis', str(output / 'structure_analysis'), '-o', str(combined)]) == 0
+    assert 'Before clustering, 1 protein with concordant' in (combined / 'index.html').read_text()
+    assert pipeline.main(args) == 0
+    assert pipeline.main(args[:-2]) == 2  # Cannot mix filtered and unfiltered resume settings.
+
+
 def test_real_pipeline_reuses_nr_and_keeps_every_protein_and_original_products(tmp_path, monkeypatch):
     output, args = run_complete(tmp_path, monkeypatch)
     summary = followup.read_json(output / 'summary.json')

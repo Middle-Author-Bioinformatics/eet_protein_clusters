@@ -189,6 +189,8 @@ def generate(output, manifest=None, *, atlas_data=None):
         'bridge': (ROOT / 'report_bridge.js').read_text(),
         'run': {k: manifest.get(k) for k in ['status', 'started_utc', 'completed_utc', 'current_stage', 'warnings', 'error', 'parameters']},
     }
+    if manifest.get('candidate_filter'):
+        content['run']['candidate_filter'] = manifest['candidate_filter']
     io.atomic_text(output / 'index.html', render_consolidated(content))
     io.atomic_text(output / 'family_analysis.csv', content['exports']['family_analysis']['csv'])
     return summary
@@ -268,6 +270,16 @@ def existing_results(args):
                             ('structure_membership', analysis / 'structure_clusters.tsv'),
                             ('saved_atlas', analysis / 'structure_atlas.html')]},
                         features=data['metadata']['features'])
+        # Preserve screening provenance when combining a native filtered run.
+        native = sequence.parent / 'pipeline_manifest.json'
+        retained_ids = sequence.parent / 'candidate_filter/retained_ids.txt'
+        if sequence.name == 'sequence' and native.is_file() and retained_ids.is_file():
+            saved = io.read_json(native)
+            selection = saved.get('candidate_filter')
+            if saved.get('workflow') == 'eet_sequence_structures' and selection:
+                if set(retained_ids.read_text().splitlines()) != set(annotations):
+                    raise ValueError('Candidate-filter provenance does not match the supplied sequence results')
+                manifest['candidate_filter'] = selection
         if not manifest['features']['domain_table']:
             manifest['warnings'].append('No saved domain-position table was found. Domain names remain available; use --domains to supply domain_hits.tsv or protein_architectures.tsv.')
         if manifest['features']['proteins_with_query_sequence'] < len(data['proteins']):

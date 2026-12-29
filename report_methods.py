@@ -95,7 +95,19 @@ def methods_html(data):
     identity = _fmt(params.get('min_identity', search.get('min_identity')))
     coverage = _fmt(params.get('min_coverage', search.get('min_coverage')), 100)
     inflation = _fmt(params.get('inflation', search.get('inflation')))
-    text = (f"The supplied dataset comprised {summary['proteins']:,} protein sequences. "
+    selection = data.get('run', {}).get('candidate_filter')
+    if selection:
+        excluded = int(selection['excluded_proteins'])
+        noun = 'protein' if excluded == 1 else 'proteins'
+        parts.append('<p>' +
+                     f"The input contained {int(selection['input_proteins']):,} proteins. "
+                     f"Before clustering, {excluded:,} {noun} with concordant "
+                     'per-protein NR product and diagnostic domain evidence for DnaJ chaperone or UvrA DNA-repair function '
+                     'were excluded from the direct EET candidate screen. Proteins with EET/cytochrome evidence or '
+                     'same-protein heme-motif and surface-binding evidence were retained. Generic zinc-binding '
+                     'annotations and unresolved cases were retained for review. Decisions were recorded for every '
+                     'input protein; family consensus labels were not used for exclusion.</p>')
+    text = (f"The {'retained' if selection else 'supplied'} dataset comprised {summary['proteins']:,} protein sequences. "
             f"Sequences were compared against one another using DIAMOND{version('diamond')}")
     sensitivity = search.get('sensitivity')
     text += ' in ' + escape(sensitivity) + ' mode.' if sensitivity else '.'
