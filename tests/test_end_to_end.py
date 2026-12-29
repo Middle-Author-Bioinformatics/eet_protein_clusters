@@ -218,10 +218,13 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         sequence = page.frame_locator('iframe[data-tab="sequences"]')
         expect(sequence.locator('#details h2')).to_have_text('#ubiq')
         assert 'PDB' in sequence.locator('#details').inner_text()
+        page.evaluate("window.selectionEchoes=0; window.addEventListener('message', e => {if(e.data?.type==='eet-protein-selected')window.selectionEchoes++})")
         sequence.get_by_role('link', name='View 3D').click()
         structure = page.frame_locator('iframe[data-tab="structures"]')
         expect(structure.locator('#proteinTitle')).to_have_text('#ubiq')
         assert '76 residues' in structure.locator('#viewerLabel').inner_text()
+        page.wait_for_timeout(150)
+        assert page.evaluate('selectionEchoes') < 30, 'Linked selection must settle without a message feedback loop'
         assert not structure.locator('#structure-filter-options').evaluate('e => e.open')
         assert structure.locator('#featureList').is_hidden()
         initial = structure.locator('#viewer').bounding_box()
