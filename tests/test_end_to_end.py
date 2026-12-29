@@ -102,7 +102,7 @@ def test_optional_filter_rebuilds_all_analyses_from_retained_fasta(tmp_path, mon
     assert manifest['candidate_filter']['excluded_ids'] == ['no_model']
     summary = followup.read_json(output / 'summary.json')
     assert summary['proteins'] == 5 and summary['sequence_families'] == 2
-    assert {r['protein_id'] for r in followup.read_tsv(output / 'structures/results.tsv')} == {
+    assert {r['query_id'] for r in followup.read_tsv(output / 'structures/results.tsv')} == {
         '#ubiq', 'ubiq:two', 'ubiq(three)', 'duplicate', 'crambin'}
     data = payload((output / 'index.html').read_text(), 'pipeline-data')
     assert {r['protein_id'] for r in data['proteins']} == {
