@@ -99,11 +99,14 @@ def methods_html(data):
     if selection:
         excluded = int(selection['excluded_proteins'])
         noun = 'protein' if excluded == 1 else 'proteins'
+        verb = 'was' if excluded == 1 else 'were'
+        functions = ('DnaJ chaperone' if selection.get('inputs', {}).get('dnaj_only')
+                     else 'DnaJ chaperone or UvrA DNA-repair')
         parts.append('<p>' +
                      f"The input contained {int(selection['input_proteins']):,} proteins. "
                      f"Before clustering, {excluded:,} {noun} with concordant "
-                     'per-protein NR product and diagnostic domain evidence for DnaJ chaperone or UvrA DNA-repair function '
-                     'were excluded from the direct EET candidate screen. Proteins with EET/cytochrome evidence or '
+                     f'per-protein NR product and diagnostic domain evidence for {functions} function '
+                     f'{verb} excluded from the direct EET candidate screen. Proteins with EET/cytochrome evidence or '
                      'same-protein heme-motif and surface-binding evidence were retained. Generic zinc-binding '
                      'annotations and unresolved cases were retained for review. Decisions were recorded for every '
                      'input protein; family consensus labels were not used for exclusion.</p>')

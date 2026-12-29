@@ -5,7 +5,7 @@ import json
 from Bio import SeqIO
 import pytest
 
-from filter_eet_candidates import decide, read_annotations, run_filter
+from filter_eet_candidates import decide, read_annotations, run_filter, main
 
 
 def node(product='molecular chaperone DnaJ', domains=None, **extra):
@@ -40,6 +40,33 @@ def test_generic_zinc_and_unknowns_remain_for_review():
     assert decide('a', node('CHY zinc finger protein', ['zf-CHY [PF05495.17]']))['rule'] == 'zinc_domain_only'
     assert decide('a', None)['decision'] == 'retain_review'
     assert decide('a', node('hypothetical protein', ['DUF4379']))['decision'] == 'retain'
+
+
+def test_dnaj_only_excludes_chaperone_and_retains_uvra_and_eet_evidence():
+    uvra = node('excinuclease ABC subunit UvrA', ['UvrA_DNA-bind [PF17755.6]'])
+    assert decide('a', uvra)['decision'] == 'exclude_alternative_function'
+    assert decide('a', uvra, dnaj_only=True)['decision'] == 'retain'
+    assert decide('a', node(), dnaj_only=True)['decision'] == 'exclude_alternative_function'
+    assert decide('a', node(domains=['DnaJ', 'Cytochrom_C']), dnaj_only=True)['decision'] == 'retain_eet_evidence'
+    assert decide('a', node('hypothetical protein'), dnaj_only=True)['decision'] == 'retain_review'
+
+
+def test_dnaj_only_cli_exports_uvra_and_tracks_mode_for_resume(tmp_path):
+    anno = tmp_path / 'annotations.json'
+    anno.write_text(json.dumps({'nodes': [node(), node('excinuclease ABC subunit UvrA',
+                            ['UvrA_inter [PF17760.6]']) | {'protein_id': 'b'}]}))
+    fasta = tmp_path / 'input.faa'
+    fasta.write_text('>a chaperone\nMKLA\n>b DNA repair\nMFSG\n')
+    output = tmp_path / 'dnaj_filter'
+    args = ['-a', str(anno), '-i', str(fasta), '-o', str(output)]
+    assert main(args + ['--dnaj-only']) == 0
+    summary = json.loads((output / 'filter_summary.json').read_text())
+    assert summary['inputs']['dnaj_only'] is True
+    assert summary['excluded_ids'] == ['a']
+    assert [r.id for r in SeqIO.parse(output / 'retained.faa', 'fasta')] == ['b']
+    assert main(args + ['--dnaj-only']) == 0
+    assert main(args) == 2
+    assert json.loads((output / 'filter_summary.json').read_text()) == summary
 
 
 @pytest.mark.parametrize('block', ['report-data', 'structure-report-data', 'pipeline-data', None])

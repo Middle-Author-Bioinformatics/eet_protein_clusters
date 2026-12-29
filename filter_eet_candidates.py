@@ -88,7 +88,7 @@ def read_annotations(path):
     return rows
 
 
-def decide(pid, node):
+def decide(pid, node, *, dnaj_only=False):
     if node is None:
         return dict(protein_id=pid, sequence_cluster='', decision='retain_review', rule='missing_annotation',
                     reason='ID absent from supplied annotations', top_nr_product='', domains='', heme_motif_count='')
@@ -115,6 +115,8 @@ def decide(pid, node):
                     reason='Heme motif and registered surface-binding evidence on the same protein')
     partial = []
     for rule, product_pattern, domain_pattern, reason in RULES:
+        if dnaj_only and rule != 'dnaj_chaperone':
+            continue
         product_hit = bool(re.search(product_pattern, product, re.I))
         domain_hit = bool(re.search(domain_pattern, domains, re.I))
         if product_hit and domain_hit:
@@ -130,7 +132,7 @@ def decide(pid, node):
     return dict(row, decision='retain', rule='no_exclusion', reason='No supported exclusion rule matched')
 
 
-def run_filter(annotations, output, fasta=None):
+def run_filter(annotations, output, fasta=None, *, dnaj_only=False):
     annotations, output = Path(annotations).resolve(), Path(output).resolve()
     fasta = Path(fasta).resolve() if fasta else None
     for source in [annotations, fasta]:
@@ -138,6 +140,8 @@ def run_filter(annotations, output, fasta=None):
             raise ValueError('Filter output must not contain the input FASTA or annotations')
     config = dict(annotations_sha256=sha256(annotations),
                   input_sha256=sha256(fasta) if fasta else None, rules_version=VERSION)
+    if dnaj_only:
+        config['dnaj_only'] = True
     if output.exists() and any(output.iterdir()):
         saved = output / 'filter_summary.json'
         if not saved.is_file() or json.loads(saved.read_text()).get('inputs') != config:
@@ -159,7 +163,7 @@ def run_filter(annotations, output, fasta=None):
                 raise ValueError(f'{record.id}: sequence differs from supplied annotations')
     else:
         ids = list(nodes)
-    rows = [decide(pid, nodes.get(pid)) for pid in ids]
+    rows = [decide(pid, nodes.get(pid), dnaj_only=dnaj_only) for pid in ids]
     excluded = {r['protein_id'] for r in rows if r['decision'] == 'exclude_alternative_function'}
     kept = [pid for pid in ids if pid not in excluded]
     summary = dict(workflow='eet_candidate_filter', inputs=config, input_proteins=len(ids),
@@ -193,9 +197,11 @@ def main(argv=None):
                         help='Existing per-protein sequence/consolidated report HTML or annotation JSON')
     parser.add_argument('-i', '--input', type=Path, help='Original protein FASTA; include to export retained/excluded FASTAs')
     parser.add_argument('-o', '--output', type=Path, required=True)
+    parser.add_argument('--dnaj-only', action='store_true',
+                        help='Exclude only supported DnaJ chaperones; retain UvrA and all other functions')
     args = parser.parse_args(argv)
     try:
-        summary = run_filter(args.annotations, args.output, args.input)
+        summary = run_filter(args.annotations, args.output, args.input, dnaj_only=args.dnaj_only)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f'Error: {exc}', file=sys.stderr)
         return 2
