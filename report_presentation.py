@@ -89,13 +89,16 @@ def scientific_overview(data):
 
 
 def render_consolidated(data):
+    from report_methods import family_analysis_csv, methods_html
     data['overview'] = scientific_overview(data)
+    data.setdefault('exports', {})['family_analysis'] = family_analysis_csv(data)
     data['presentation'] = dict(css=presentation_css(), script=presentation_script())
     import json
     encoded = json.dumps(data, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
     encoded = encoded.replace('<', '\\u003c').replace('&', '\\u0026').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029')
     template = (ROOT / 'pipeline_viewer.html').read_text(encoding='utf-8')
-    return template.replace('__REPORT_CSS__', presentation_css()).replace('__PIPELINE_JSON__', encoded)
+    return (template.replace('__REPORT_CSS__', presentation_css())
+            .replace('__METHODS_HTML__', methods_html(data)).replace('__PIPELINE_JSON__', encoded))
 
 
 def restyle_report(source, destination):

@@ -6,6 +6,11 @@
     if(!embedded)return;
     document.body.classList.add(window.clusterEvidence||window.networkView||window.structureAtlas?'embedded-figure':'embedded-document');
     const byId=id=>document.getElementById(id);
+    window.addEventListener('message',event=>{
+      if(event.source!==window.parent||event.data?.type!=='eet-search')return;
+      const input=byId('search');if(!input||input.value===event.data.query)return;
+      input.value=event.data.query||'';input.dispatchEvent(new Event('input',{bubbles:true}));
+    });
     // Remove packaging instructions from legacy pages as well as newly built
     // views. Scientific results and their underlying payloads remain intact.
     for(const p of document.querySelectorAll('p')){

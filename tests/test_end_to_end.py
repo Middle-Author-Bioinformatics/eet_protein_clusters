@@ -104,6 +104,10 @@ def test_real_pipeline_reuses_nr_and_keeps_every_protein_and_original_products(t
     assert set(data['tabs']) == {'sequences', 'families', 'domains', 'profiles', 'structures'}
     assert data['documents'][data['tabs']['domains']]['data']['kind'] == 'domains'
     assert set(data['templates']) == {'evidence', 'network', 'atlas'}
+    with (output / 'family_analysis.csv').open() as stream:
+        exported_families = list(csv.DictReader(stream))
+    assert len(exported_families) == summary['sequence_families']
+    assert sum(int(row['proteins']) for row in exported_families) == summary['proteins']
     doc = data['documents'][data['tabs']['sequences']]
     node = next(n for n in doc['data']['nodes'] if n['protein_id'] == '#ubiq')
     assert node['structure_matches'][0]['source'] == 'PDB'
@@ -201,20 +205,26 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         page.goto((portable / 'index.html').as_uri())
         page.wait_for_function('window.eetReport')
         page.wait_for_function('document.fonts.check("17px MABCondensed")')
-        assert page.get_by_role('tab').count() == 5
+        assert page.get_by_role('tab').count() == 3
         assert page.locator('#proteinPicker').count() == 1
-        assert page.locator('#notice').is_hidden()
-        assert '6 proteins' in page.locator('#sequenceResult').inner_text()
-        assert page.locator('#rows tr').count() == 6
+        assert page.locator('#methodsText').is_visible()
+        assert '6 protein sequences' in page.locator('#methodsText').inner_text()
+        assert page.evaluate('eetReport.data.proteins.length') == 6
+        assert page.get_by_role('tab', name='Domain networks').count() == 0
+        assert page.get_by_role('tab', name='Family analyses').count() == 0
+        page.get_by_role('tab', name='Sequence clusters', exact=True).click()
         page.locator('#proteinPicker').fill('#ubiq'); page.locator('#choose').click()
         page.locator('#showSequence').click()
         sequence = page.frame_locator('iframe[data-tab="sequences"]')
         expect(sequence.locator('#details h2')).to_have_text('#ubiq')
         assert 'PDB' in sequence.locator('#details').inner_text()
+        page.evaluate("window.selectionEchoes=0; window.addEventListener('message', e => {if(e.data?.type==='eet-protein-selected')window.selectionEchoes++})")
         sequence.get_by_role('link', name='View 3D').click()
         structure = page.frame_locator('iframe[data-tab="structures"]')
         expect(structure.locator('#proteinTitle')).to_have_text('#ubiq')
         assert '76 residues' in structure.locator('#viewerLabel').inner_text()
+        page.wait_for_timeout(150)
+        assert page.evaluate('selectionEchoes') < 30, 'Linked selection must settle without a message feedback loop'
         assert not structure.locator('#structure-filter-options').evaluate('e => e.open')
         assert structure.locator('#featureList').is_hidden()
         initial = structure.locator('#viewer').bounding_box()
@@ -238,20 +248,17 @@ def test_one_file_report_navigation_and_protein_linking_in_browser(tmp_path, mon
         expect(structure.locator('#proteinTitle')).to_have_text('#ubiq')
         structure.locator('#aliases').select_option('duplicate')
         page.wait_for_function('eetReport.selected()==="duplicate"')
-        page.locator('#showProfile').click()
-        profile = page.frame_locator('iframe[data-tab="profiles"]')
-        expect(profile.locator('#family-analysis-files')).to_be_visible()
-        assert not profile.locator('#family-analysis-files').evaluate('e => e.open')
-        profile.locator('#family-analysis-files > summary').click()
-        expect(profile.get_by_role('link', name='Uncalibrated family HMM', exact=True)).to_have_count(1)
-        page.locator('[data-tab="domains"][role="tab"]').click()
-        domain = page.frame_locator('iframe[data-tab="domains"]')
-        domain.locator('#protein-cluster').wait_for()
-        expect(domain.locator('#protein-cluster')).to_have_value(followup.read_tsv(output / 'protein_results.tsv')[0]['sequence_cluster'])
-        page.locator('[data-tab="overview"][role="tab"]').click()
-        page.locator('#proteinPicker').fill('no_model')
-        assert page.locator('#rows tr').count() == 1
-        page.locator('#rows tr').click(); page.locator('#showStructure').click()
+        with page.expect_download() as download:
+            page.locator('#familyDownload').click()
+        assert download.value.suggested_filename == 'family_analysis.csv'
+        with Path(download.value.path()).open(encoding='utf-8-sig') as stream:
+            downloaded = list(csv.DictReader(stream))
+        assert len(downloaded) == 3 and sum(int(row['proteins']) for row in downloaded) == 6
+        page.get_by_role('tab', name='Methods', exact=True).click()
+        assert page.locator('#methodsText').is_visible()
+        assert page.locator('#selectionbar').is_hidden()
+        page.get_by_role('tab', name='Structure clusters', exact=True).click()
+        page.locator('#proteinPicker').fill('no_model'); page.locator('#choose').click()
         expect(structure.locator('#proteinTitle')).to_have_text('no_model')
         assert structure.locator('#emptyViewer').is_visible()
         assert errors == []
